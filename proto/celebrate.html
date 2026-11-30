@@ -1,0 +1,717 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>お祝い演出の試作</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@800;900&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#fdf8ee; --ink:#2b2420; --sub:#7a6f63; --acc:#ff7a45; --line:#e7dccb; --panel:#ffffff; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#17140f; --ink:#f3ede4; --sub:#b4a998; --line:#3a332a; --panel:#221e18; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:system-ui,-apple-system,"Hiragino Sans","Yu Gothic UI",sans-serif; -webkit-tap-highlight-color:transparent; }
+  .wrap { max-width:420px; margin:0 auto; padding:12px 16px 40px; }
+  h1 { font-size:18px; margin:4px 0 2px; }
+  .lead { color:var(--sub); font-size:13px; margin:0 0 10px; line-height:1.6; }
+  .stage { position:relative; width:100%; aspect-ratio:9/16; overflow:hidden; border-radius:16px; background:#fff6e0; box-shadow:0 4px 18px rgba(0,0,0,.12); cursor:pointer; }
+  .stage canvas { display:block; width:100% !important; height:100% !important; }
+  .now { display:flex; align-items:center; gap:10px; margin:12px 0 4px; }
+  .now .no { font-size:28px; font-weight:900; color:var(--acc); min-width:2.2em; }
+  .now .name { font-weight:800; font-size:17px; flex:1; }
+  .fav { border:1px solid var(--line); background:var(--panel); color:var(--ink); border-radius:999px; padding:6px 12px; font:inherit; font-size:14px; cursor:pointer; }
+  .fav.on { background:#ffe08a; border-color:#e8b92e; color:#5a3d00; }
+  .desc { color:var(--sub); font-size:13px; line-height:1.6; min-height:3.2em; margin:0 0 8px; }
+  .ctrl { display:grid; grid-template-columns:1fr 1.3fr 1fr; gap:8px; }
+  .ctrl button, .auto { padding:11px 6px; border-radius:12px; border:0; font:inherit; font-weight:800; font-size:15px; cursor:pointer; background:var(--panel); color:var(--ink); border:1px solid var(--line); }
+  .ctrl .play { background:var(--acc); color:#fff; border-color:var(--acc); }
+  .auto { width:100%; margin-top:8px; font-size:14px; }
+  .grid { display:grid; grid-template-columns:repeat(6,1fr); gap:6px; margin-top:14px; }
+  .grid button { aspect-ratio:1; border-radius:10px; border:1px solid var(--line); background:var(--panel); color:var(--ink); font:inherit; font-weight:800; font-size:15px; cursor:pointer; position:relative; }
+  .grid button.cur { outline:3px solid var(--acc); outline-offset:1px; }
+  .grid button.star::after { content:"★"; position:absolute; top:1px; right:3px; font-size:10px; color:#e8a400; }
+  .favs { margin-top:12px; font-size:13px; color:var(--sub); line-height:1.6; }
+  .favs b { color:var(--ink); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>お祝い演出の試作（72種類）</h1>
+  <p class="lead">正解のときに出す演出の候補（65〜72は「急に劇画」のレア演出）。番号を押すと再生、画面を押すともう一度。気に入ったものは「★いいね」を押すと、下に番号がたまる。</p>
+  <div class="stage" id="stage"></div>
+  <div class="now"><span class="no" id="no">1</span><span class="name" id="name"></span><button class="fav" id="fav" type="button">☆ いいね</button></div>
+  <p class="desc" id="desc"></p>
+  <div class="ctrl">
+    <button type="button" id="prev">◀ 前</button>
+    <button type="button" id="again" class="play">もう一度</button>
+    <button type="button" id="next">次 ▶</button>
+  </div>
+  <button type="button" class="auto" id="auto">1番から順に全部再生</button>
+  <button type="button" class="auto" id="snd"></button>
+  <div class="grid" id="grid"></div>
+  <p class="favs" id="favs"></p>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
+<script>
+(() => {
+  const W = 540, H = 960, G = 800;   // 画面の大きさと、地面の高さ
+  const F = '"M PLUS Rounded 1c",system-ui,-apple-system,"Hiragino Sans",sans-serif';
+  const INK = '#4a2412';   // キャラの線と同じこげ茶
+  const COLORS = [0xff6b6b, 0xffd23f, 0x4dabf7, 0x69db7c, 0xf783ac, 0xff922b, 0x9775fa];
+  const IMG = 'img/celebrate/';
+  const NAMES = ['sheet_01', 'sheet_04', 'hen_joy_01', 'hen_joy_02', 'hen_joy_03', 'hen_joy_04', 'hen_joy_05',
+    'chick_joy_01', 'chick_joy_02', 'chick_joy_03', 'chick_joy_04', 'chick_joy_05', 'chick_joy_06', 'chick_joy_07', 'chick_joy_08',
+    'duo_01', 'hen_hop_01', 'hen_hop_02', 'hen_hop_03', 'hen_hop_04', 'hatch_01', 'hatch_02', 'hatch_03', 'hatch_04',
+    'item_02', 'item_03', 'item_05', 'item_06', 'item_07', 'item_08'];
+  const CHICKS = ['chick_joy_01', 'chick_joy_02', 'chick_joy_03', 'chick_joy_04', 'chick_joy_05', 'chick_joy_06', 'chick_joy_07', 'chick_joy_08'];
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const FLUTTER = t => (1 - Math.cos(t * Math.PI * 16)) / 2;   // 紙ふぶきが裏返りながら落ちる
+  const mix = (a, b, t) => { const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), A = p(a), B = p(b);
+    return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join(''); };
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+
+  // ---- 30種類の演出 ----
+  const E = [
+    { name: 'ヒヨコぴょん', desc: 'ヒヨコが飛び出して、紙ふぶきがはじける。いちばん基本の形', bg: '#fff6e0', run(s) {
+      s.bob(s.pop('chick_joy_01', W / 2, G, .75)); s.burst(W / 2, 560, 90); s.say(null); } },
+    { name: 'ニワトリばんざい', desc: 'ニワトリが出てきて、まわりがキラキラ光る', bg: '#fff6e0', run(s) {
+      s.bob(s.pop('hen_joy_01', W / 2, G, .85)); s.sparkle(W / 2, G - 170, 190, 2200); s.say(null); } },
+    { name: '跳ねるニワトリ', desc: 'ニワトリの4コマを切りかえて、その場でぴょんぴょん。音符が出る', bg: '#eafbe9', run(s) {
+      s.hop(W / 2, G, .85); SFX.crow(); s.notes(W / 2, G - 260); s.say(null); } },
+    { name: 'ヒヨコの行進', desc: 'ヒヨコたちが左から右へ跳ねながら通りすぎる', bg: '#e8f6ff', run(s) {
+      for (let i = 0; i < 6; i++) { const c = s.add.image(-90 - i * 120, G, pick(CHICKS)).setOrigin(.5, 1).setScale(.42).setDepth(10);
+        s.tweens.add({ targets: c, x: W + 700 - i * 120, duration: 2200, ease: 'Linear' });
+        s.tweens.add({ targets: c, y: G - 40, duration: 170, yoyo: true, repeat: -1, ease: 'Sine.out', delay: i * 60 }); }
+      s.say(null, 260); } },
+    { name: 'ヒヨコの雨', desc: 'ヒヨコが空から降ってきて、地面でぽよんと弾む', bg: '#e8f6ff', run(s) {
+      for (let i = 0; i < 7; i++) { const c = s.add.image(60 + i * 70, -200, pick(CHICKS)).setOrigin(.5, 1).setScale(.36).setDepth(10 + i % 2);
+        s.tweens.add({ targets: c, y: G - (i % 2) * 70, duration: 700, delay: i * 70, ease: 'Bounce.out' }); }
+      s.say(null, 250); } },
+    { name: '卵から誕生', desc: '卵がゆれて、ひびが入って、ヒヨコが生まれる', bg: '#fff1e6', run(s) {
+      const e = s.add.image(W / 2, G, 'hatch_01').setOrigin(.5, 1).setScale(.85).setDepth(10);
+      const shake = () => s.tweens.add({ targets: e, angle: { from: -7, to: 7 }, duration: 70, yoyo: true, repeat: 3, onComplete: () => e.setAngle(0) });
+      shake();
+      s.time.delayedCall(350, () => { e.setTexture('hatch_02'); shake(); });
+      s.time.delayedCall(700, () => { e.setTexture('hatch_03'); s.burst(W / 2, G - 260, 25, [0xffffff, 0xf3e9dc]); });
+      s.time.delayedCall(1050, () => { e.setTexture('hatch_04'); s.bob(e, 12); s.burst(W / 2, G - 220, 90); s.say(EGG); }); } },
+    { name: '金の卵ころん', desc: '金の卵が転がってきて止まり、後ろから光がさす', bg: '#fff6e0', run(s) {
+      const g = s.add.image(W + 120, G, 'item_08').setOrigin(.5, .5).setScale(.75).setDepth(10); g.y = G - g.displayHeight / 2;
+      s.tweens.add({ targets: g, x: W / 2, angle: -720, duration: 750, ease: 'Cubic.out', onComplete: () => {
+        s.rays(W / 2, g.y, 0xffd23f, .4); s.sparkle(W / 2, g.y, 150, 2000); s.tweens.add({ targets: g, scale: .85, duration: 300, yoyo: true, repeat: -1 }); s.say(GOLD); } }); } },
+    { name: 'くす玉', desc: 'くす玉がゆれて割れ、紙ふぶきと「祝 正解」の垂れ幕が落ちる', bg: '#fff6e0', run(s) {
+      const k = s.add.image(W / 2, 40, 'item_03').setOrigin(.5, 0).setScale(.9).setDepth(12);
+      s.tweens.add({ targets: k, angle: { from: -8, to: 8 }, duration: 150, yoyo: true, repeat: 2 });
+      s.time.delayedCall(600, () => { k.setTexture('item_05').setAngle(0).setScale(1.1); s.rain(1600, 8); s.banner(W / 2, 300, '祝\n正\n解');
+        s.bob(s.pop('chick_joy_06', W / 2 - 120, G, .5, 200), 14); s.bob(s.pop('hen_joy_01', W / 2 + 100, G, .62, 300), 14); }); } },
+    { name: '花丸ドン', desc: '大きな花丸がドンと押されて、画面がゆれる', bg: '#fffaf0', run(s) {
+      const h = s.add.image(W / 2, 420, 'item_02').setScale(3).setAlpha(0).setDepth(10);
+      s.tweens.add({ targets: h, scale: 1.05, alpha: 1, duration: 260, ease: 'Cubic.in', onComplete: () => {
+        s.cameras.main.shake(180, .012); SFX.taiko(); s.rings(W / 2, 420, 0xff6b6b, 2, 250); s.sparkle(W / 2, 420, 170, 1500);
+        s.bob(s.pop('chick_joy_03', W / 2 + 140, G, .45, 200), 10); s.say(null, 150); } }); } },
+    { name: 'トロフィー', desc: 'トロフィーが下からせり上がって、後ろで光が回る', bg: '#fff1d6', run(s) {
+      s.rays(W / 2, 430, 0xffc94d, .35);
+      const t = s.add.image(W / 2, H + 250, 'item_06').setScale(1).setDepth(10);
+      s.tweens.add({ targets: t, y: 430, duration: 550, ease: 'Back.out', onComplete: () => { s.sparkle(W / 2, 430, 170, 2000); s.burst(W / 2, 400, 60); } });
+      s.bob(s.pop('hen_joy_04', 120, G, .5, 450), 8); s.bob(s.pop('chick_joy_02', W - 110, G, .4, 500), 8); s.say(null, 150, 550); } },
+    { name: '金メダル', desc: '金メダルが上から下りてきて、ゆらゆらゆれる', bg: '#fff6e0', run(s) {
+      const m = s.add.image(W / 2, -420, 'item_07').setOrigin(.5, 0).setScale(1.1).setDepth(10);
+      s.tweens.add({ targets: m, y: 140, duration: 600, ease: 'Bounce.out', onComplete: () => {
+        s.tweens.add({ targets: m, angle: { from: -9, to: 9 }, duration: 600, yoyo: true, repeat: -1, ease: 'Sine.inOut' }); s.sparkle(W / 2, 400, 120, 1800); } });
+      s.bob(s.pop('chick_joy_04', W / 2, G + 20, .42, 500), 12); s.say(null, 590, 550); } },
+    { name: '舞台の幕', desc: '暗い舞台に明かりがつき、2羽が登場。「パチパチ」', bg: '#000000', run(s) {
+      s.cover('bg_01'); const dark = s.add.rectangle(W / 2, H / 2, W, H, 0x000000, .7).setDepth(5);
+      s.time.delayedCall(250, () => { s.tweens.add({ targets: dark, alpha: 0, duration: 250 }); s.bob(s.pop('duo_01', W / 2, G - 20, .66), 10); s.claps(1400); s.say(null, 170, 150); }); } },
+    { name: '2羽で花火', desc: '2羽がよろこぶ後ろで花火が上がる', bg: '#1b1d3a', run(s) {
+      s.bob(s.pop('duo_01', W / 2, G + 40, .55), 10);
+      for (let i = 0; i < 7; i++) s.time.delayedCall(i * 220, () => s.firework(rnd(90, W - 90), rnd(140, 380), pick(COLORS)));
+      s.say(null, 200, 250, '#ffb100'); } },
+    { name: 'ハートいっぱい', desc: 'ウインクするヒヨコのまわりにハートがふわふわ', bg: '#ffeef2', run(s) {
+      s.bob(s.pop('chick_joy_02', W / 2, G, .75)); s.hearts(W / 2, G - 200); s.say(null); } },
+    { name: '音符ダンス', desc: 'ニワトリとヒヨコが左右にゆれて、音符が出る', bg: '#eafbe9', run(s) {
+      const a = s.pop('hen_joy_02', W * .34, G, .65), b = s.pop('chick_joy_06', W * .72, G, .5, 100);
+      [a, b].forEach((o, i) => s.tweens.add({ targets: o, angle: { from: -9, to: 9 }, duration: 320, yoyo: true, repeat: -1, ease: 'Sine.inOut', delay: 450 + i * 160 }));
+      s.notes(W / 2, G - 250); s.say(null); } },
+    { name: 'ヒヨコ大集合', desc: 'ヒヨコが16羽、順番にぽんぽん現れる', bg: '#fff6e0', run(s) {
+      for (let i = 0; i < 16; i++) { const c = s.pop(pick(CHICKS), 90 + (i % 4) * 120, 360 + Math.floor(i / 4) * 140, .3, i * 35); s.bob(c, 8, 300, i * 30); }
+      s.say(null, 170, 550); } },
+    { name: '夜空の花火', desc: '夜空に花火がいくつも上がる。ヒヨコが下で見ている', bg: '#0f1330', run(s) {
+      s.starfield(); s.bob(s.pop('chick_joy_07', 110, G + 80, .45), 6);
+      for (let i = 0; i < 10; i++) s.time.delayedCall(i * 170, () => s.firework(rnd(80, W - 80), rnd(120, 520), pick(COLORS)));
+      s.say(null, 720, 200, '#ffb100'); } },
+    { name: '回転ジャンプ', desc: 'ヒヨコが高く跳んで、くるっと1回転', bg: '#e8f6ff', run(s) {
+      const c = s.add.image(W / 2, G, 'chick_joy_04').setOrigin(.5, .5).setScale(.7).setDepth(10); c.y = G - c.displayHeight / 2;
+      const y0 = c.y; let n = 0;
+      const jump = () => { s.tweens.chain({ targets: c, tweens: [
+        { y: y0 - 320, angle: 180, duration: 330, ease: 'Quad.out' },
+        { y: y0, angle: 360, duration: 330, ease: 'Quad.in', onComplete: () => { c.setAngle(0); s.burst(W / 2, G - 20, 30); } } ] }); };
+      jump(); s.say(null, 200, 300); } },
+    { name: '紙ふぶきシャワー', desc: '上から紙ふぶきがたくさん降る', bg: '#fff6e0', run(s) {
+      s.rain(1800, 4); s.bob(s.pop('hen_joy_03', W / 2, G, .8)); s.say(null); } },
+    { name: '光の輪', desc: 'ニワトリの後ろから光の輪が何重にも広がる', bg: '#fff6e0', run(s) {
+      s.rings(W / 2, G - 180, 0xffc94d, 6, 200); s.bob(s.pop('hen_joy_05', W / 2, G, .85)); s.say(null, 200, 0, '#ff8a00', 74); } },
+    { name: 'つみあげ', desc: 'ニワトリの上にヒヨコが1羽ずつ落ちてきて積み上がる', bg: '#e8f6ff', run(s) {
+      s.pop('hen_joy_01', W / 2, G, .75);
+      [0, 1, 2].forEach(i => { const c = s.add.image(W / 2 + (i % 2 ? 8 : -6), -200, CHICKS[[4, 6, 0][i]]).setOrigin(.5, 1).setScale(.38).setDepth(11 + i);
+        s.tweens.add({ targets: c, y: G - 255 - i * 115, duration: 500, delay: 250 + i * 260, ease: 'Bounce.out' }); });
+      s.say(null, 160, 1100); } },
+    { name: 'にじ', desc: '虹がかかって、両はしにヒヨコとニワトリ', bg: '#e8f6ff', run(s) {
+      const g = s.add.graphics().setDepth(3), cols = [0xff6b6b, 0xff922b, 0xffd23f, 0x69db7c, 0x4dabf7, 0x5c7cfa, 0x9775fa], p = { v: 0 };
+      s.tweens.add({ targets: p, v: 1, duration: 600, ease: 'Sine.inOut', onUpdate: () => { g.clear();
+        cols.forEach((c, k) => { g.lineStyle(16, c); g.beginPath(); g.arc(W / 2, G - 30, 230 - k * 16, Math.PI, Math.PI + Math.PI * p.v, false); g.strokePath(); }); } });
+      s.bob(s.pop('chick_joy_05', W / 2 - 200, G, .38, 450), 8); s.bob(s.pop('hen_joy_02', W / 2 + 195, G, .48, 550), 8); s.say(null, 230, 600, '#5c7cfa', 80); } },
+    { name: 'ふうせん', desc: '色とりどりの風船がのぼっていく', bg: '#e8f6ff', run(s) {
+      for (let i = 0; i < 10; i++) { const b = s.add.image(rnd(40, W - 40), H + rnd(40, 400), 'balloon').setOrigin(.5, 0).setTint(pick(COLORS)).setDepth(i % 2 ? 4 : 12).setScale(rnd(.9, 1.3));
+        s.tweens.add({ targets: b, y: -320, duration: rnd(1800, 2600), ease: 'Sine.in' }); s.tweens.add({ targets: b, x: b.x + rnd(-40, 40), duration: rnd(600, 900), yoyo: true, repeat: -1, ease: 'Sine.inOut' }); }
+      s.bob(s.pop('chick_joy_06', W / 2, G, .65)); s.say(null, 220, 200, '#ff4d6d', 76); } },
+    { name: 'スタンプ3連', desc: '花丸のスタンプが3回、ポン・ポン・ポン', bg: '#fffaf0', run(s) {
+      [[150, 260, -12], [390, 430, 10], [190, 600, -4]].forEach(([x, y, a], i) => s.time.delayedCall(i * 230, () => {
+        const h = s.add.image(x, y, 'item_02').setScale(2.2).setAlpha(0).setAngle(a).setDepth(10);
+        s.tweens.add({ targets: h, scale: .62, alpha: 1, duration: 200, ease: 'Cubic.in', onComplete: () => { s.cameras.main.shake(100, .008); SFX.taiko(); s.burst(x, y, 20); } }); }));
+      s.bob(s.pop('chick_joy_03', W - 120, G + 20, .45, 700), 8); s.say(null, 140, 750); } },
+    { name: '星くず', desc: '星がきらきら降ってくる', bg: '#1b1d3a', run(s) {
+      s.stars(1800); s.bob(s.pop('chick_joy_07', W / 2, G, .7)); s.sparkle(W / 2, G - 150, 160, 2500); s.say(null, 230, 0, '#ffd23f'); } },
+    { name: 'ズームアップ', desc: 'ヒヨコの顔にぐっと寄って、パッと光って戻る', bg: '#fff6e0', run(s) {
+      const c = s.pop('chick_joy_01', W / 2, G, .75); const cam = s.cameras.main;
+      s.time.delayedCall(250, () => { cam.pan(W / 2, G - 170, 300, 'Sine.easeOut'); cam.zoomTo(2.3, 300, 'Sine.easeOut'); });
+      s.time.delayedCall(750, () => { cam.flash(200, 255, 255, 255); cam.pan(W / 2, H / 2, 300); cam.zoomTo(1, 300); s.burst(W / 2, 520, 90); s.bob(c); s.say(null, 200, 200); }); } },
+    { name: 'ウェーブ', desc: 'ならんだヒヨコが順番に跳ねて波になる', bg: '#e8f6ff', run(s) {
+      for (let i = 0; i < 7; i++) { const c = s.pop(CHICKS[i], 50 + i * 74, G, .28, i * 60);
+        s.tweens.add({ targets: c, y: G - 90, duration: 220, yoyo: true, repeat: -1, repeatDelay: 500, delay: 300 + i * 80, ease: 'Sine.out' }); }
+      s.say(null, 330, 250); } },
+    { name: 'ボーナス', desc: '金の卵がくるくる回って、金の粒がふき出す', bg: '#fff1d6', run(s) {
+      const g = s.pop('item_08', W / 2, G - 120, .8);
+      s.tweens.add({ targets: g, scaleX: { from: .8, to: -.8 }, duration: 260, yoyo: true, repeat: -1, delay: 450 });
+      s.fountain(W / 2, G - 330, 1600); s.say(GOLD, 170, 300, '#ff8a00'); } },
+    { name: '拍手', desc: 'ニワトリのまわりに「パチパチ」がたくさん出る', bg: '#fff6e0', run(s) {
+      s.bob(s.pop('hen_joy_04', W / 2, G, .85), 10); s.claps(1600); s.sparkle(W / 2, G - 180, 200, 1600); s.say(null, 300, 300); } },
+    { name: '全部のせ', desc: '全問正解用。舞台・くす玉・2羽・トロフィー・花火・紙ふぶき', bg: '#000000', run(s) {
+      s.cover('bg_01'); const k = s.add.image(W / 2, 20, 'item_05').setOrigin(.5, 0).setScale(1).setDepth(12);
+      s.rain(2000, 5); s.bob(s.pop('duo_01', W / 2, G + 10, .7, 200), 10);
+      s.bob(s.pop('item_06', 95, G + 10, .38, 600), 6); s.bob(s.pop('item_08', W - 90, G + 10, .3, 700), 6);
+      for (let i = 0; i < 6; i++) s.time.delayedCall(200 + i * 230, () => s.firework(rnd(90, W - 90), rnd(250, 420), pick(COLORS), true));
+      s.say(FINAL, 420, 300, '#ff4d6d', 88); } },
+  ];
+
+  // ---- 2026-11-30 追加：ぐーぐるが Gemini に描かせた6枚から（31〜） ----
+  const P = ['p1_01', 'p1_02', 'p1_03', 'p1_04', 'p1_05', 'p1_06', 'p1_07', 'p1_08', 'p1_09', 'p1_10', 'p1_11', 'p2_01', 'p2_02', 'p2_03', 'p2_04', 'p2_05', 'p2_06', 'p2_07', 'p2_08', 'p2_09', 'p2_10', 'p2_11', 'p2_12',
+    'p3_01', 'p3_02', 'p3_03', 'p3_04', 'p3_05', 'p3_06', 'p3_07', 'p3_08', 'p3_09', 'p3_10', 'p3_11', 'p4_01', 'p4_02', 'p4_03', 'p4_05', 'p4_06', 'p4_08', 'p4_09', 'p4_10', 'p4_11', 'p4_12', 'p4_13',
+    'p5_01', 'p5_02', 'p5_03', 'p5_04', 'p5_05', 'p5_06', 'p5_07', 'p5_08', 'p5_09', 'p5_10', 'p5_11', 'p5_12', 'p5_13', 'p5_14', 'p6_01', 'p6_03', 'p6_04', 'p6_05', 'p6_06', 'p6_07', 'p6_08', 'p6_09', 'p6_10'];
+  const BGS = ['meadow', 'fireworks', 'barn', 'podium', 'royal', 'wave', 'festival', 'stadium', 'gym', 'carpet', 'storm', 'torch'];
+  E.push(
+    { name: 'ハイタッチ', desc: '草原で2羽がパチンとハイタッチ', bg: '#bfe6ff', run(s) {
+      s.bgi('meadow'); const h = s.hero('p1_01', W / 2, G, 1.3); s.time.delayedCall(450, () => { s.rings(W / 2 + 40, G - 220, 0xffffff, 2, 120); s.sparkle(W / 2 + 40, G - 220, 90, 900); }); s.say(null, 210, 300); } },
+    { name: 'ぎゅっ', desc: 'わらの鶏小屋で、ニワトリがヒヨコをぎゅっ', bg: '#c99a5b', run(s) {
+      s.bgi('barn'); s.hero('p1_02', W / 2, G + 20, 1.55, 0, 6); s.hearts(W / 2, G - 300); s.say(null, 200, 300, '#ff6b9a'); } },
+    { name: 'すりすり', desc: 'ヒヨコがニワトリにすりすり', bg: '#c99a5b', run(s) {
+      s.bgi('barn'); const h = s.hero('p1_03', W / 2, G + 20, 1.45, 0, 6); s.tweens.add({ targets: h, angle: { from: -3, to: 3 }, duration: 260, yoyo: true, repeat: -1, delay: 450 }); s.hearts(W / 2 + 80, G - 260); s.say(null, 200, 300, '#ff6b9a'); } },
+    { name: 'やった！ジャンプ', desc: '2羽がそろってジャンプ', bg: '#bfe6ff', run(s) {
+      s.bgi('meadow'); const h = s.pop('p1_04', W / 2, G, 1.3); s.tweens.add({ targets: h, y: G - 90, duration: 280, yoyo: true, repeat: -1, ease: 'Quad.out', delay: 450 }); s.burst(W / 2, G - 260, 70); s.say(null, 200, 250); } },
+    { name: 'おさんぽ', desc: 'ニワトリとヒヨコが草原をてくてく横切る', bg: '#bfe6ff', run(s) {
+      s.bgi('meadow'); const a = s.add.image(-260, G, 'p1_05').setOrigin(.5, 1).setScale(1.1).setDepth(10), b = s.add.image(-60, G, 'p1_06').setOrigin(.5, 1).setScale(1).setDepth(10);
+      [a, b].forEach((o, i) => { s.tweens.add({ targets: o, x: W + 300 - i * 200, duration: 2600, ease: 'Linear' }); s.tweens.add({ targets: o, y: G - 14, duration: 180, yoyo: true, repeat: -1, delay: i * 90 }); });
+      s.notes(W / 2, G - 300); s.say(null, 210, 200); } },
+    { name: 'パーティー', desc: '花火の夜に、王冠・帽子・ケーキ・風船・星が集まる', bg: '#1b1d3a', run(s) {
+      s.bgi('fireworks'); s.hero('p2_11', W / 2, G, 1.1, 200);
+      [['p1_07', 110, 330, .9], ['p1_08', 430, 330, .9], ['p1_09', 105, 610, .8], ['p1_10', 440, 560, .8], ['p1_11', W / 2, 330, .7]].forEach(([k, x, y, sc], i) => {
+        const o = s.add.image(x, -150, k).setScale(sc).setDepth(12); s.tweens.add({ targets: o, y, duration: 600, delay: 200 + i * 120, ease: 'Bounce.out' }); s.tweens.add({ targets: o, angle: { from: -8, to: 8 }, duration: 500, yoyo: true, repeat: -1, delay: 900 + i * 80 }); });
+      s.time.delayedCall(300, () => s.firework(W / 2, 180, 0xffd23f)); s.say(null, 190, 900, '#ffb100'); } },
+    { name: 'ドヤ腕組み', desc: '王様の部屋で、腕組みドヤ顔のニワトリとパチパチのヒヨコ', bg: '#f3e0c0', run(s) {
+      s.bgi('royal'); s.rays(W / 2 - 60, G - 200, 0xffd23f, .3); s.hero('p2_01', W / 2 - 70, G, 1.1, 0, 4); s.hero('p2_02', W / 2 + 150, G, .85, 250); s.say(null, 190, 300); } },
+    { name: '切り株でドヤ', desc: '表彰台の前で、切り株に乗ってドヤ', bg: '#bfe6ff', run(s) {
+      s.bgi('meadow'); s.hero('p2_03', W / 2 - 50, G + 10, 1.15, 0, 4); s.hero('p2_04', W / 2 + 170, G + 10, .75, 250); s.sparkle(W / 2 - 50, G - 260, 120, 1500); s.say(null, 190, 300); } },
+    { name: 'ドヤ鳴き', desc: '朝の草原でコケコッコー', bg: '#bfe6ff', run(s) {
+      s.bgi('meadow'); SFX.crow(); const h = s.hero('p2_05', W / 2, G, 1.25); s.time.delayedCall(400, () => s.rings(W / 2 - 60, G - 250, 0xffd23f, 4, 160)); s.notes(W / 2 - 60, G - 280); s.say(null, 190, 300); } },
+    { name: '丸眼鏡クイッ', desc: '2羽そろって眼鏡をクイッ。きらーん', bg: '#f3e0c0', run(s) {
+      s.bgi('royal'); s.hero('p2_06', W / 2, G, 1.25, 0, 4);
+      s.time.delayedCall(550, () => { [[W / 2 - 20, G - 270], [W / 2 + 175, G - 150]].forEach(([x, y]) => { const g = s.add.image(x, y, 'spark').setScale(0).setTint(0xffffff).setDepth(30); s.tweens.add({ targets: g, scale: 2.4, angle: 90, alpha: { from: 1, to: 0 }, duration: 500, ease: 'Cubic.out' }); }); });
+      s.say(null, 190, 700, '#5c7cfa'); } },
+    { name: '王座', desc: '金の王座にニワトリがどっかり', bg: '#f3e0c0', run(s) {
+      s.bgi('royal'); s.rays(W / 2, G - 230, 0xffd23f, .35); s.pop('p2_07', W / 2, G, 1.6); s.hero('p2_01', W / 2, G - 95, .95, 400, 4);
+      const c = s.add.image(W / 2, G - 395, 'p1_07').setScale(0).setDepth(12); s.tweens.add({ targets: c, scale: .55, y: G - 400, duration: 500, delay: 700, ease: 'Back.out' });
+      s.say(null, 180, 800, '#ffb100'); } },
+    { name: '賞状', desc: '賞状がパッと開いて、ハチマキのヒヨコ', bg: '#bfe6ff', run(s) {
+      s.bgi('meadow'); const sc = s.add.image(W / 2, 470, 'p2_09').setScale(0, 1.5).setDepth(10); s.tweens.add({ targets: sc, scaleX: 1.5, duration: 450, ease: 'Back.out' });
+      const t = s.add.text(W / 2, 450, '正解賞', { fontFamily: F, fontSize: '64px', fontStyle: '900', color: '#4a2412' }).setOrigin(.5).setDepth(11).setAlpha(0); s.tweens.add({ targets: t, alpha: 1, duration: 300, delay: 450 });
+      s.hero('p2_04', W / 2 + 150, G + 10, .7, 500); const hm = s.add.image(W / 2 + 150, G - 150, 'p2_08').setScale(0).setDepth(12); s.tweens.add({ targets: hm, scale: .45, duration: 400, delay: 700, ease: 'Back.out' });
+      s.say(null, 170, 700); } },
+    { name: 'クラッカー', desc: '左右からクラッカーがパーン', bg: '#bfe6ff', run(s) {
+      s.bgi('meadow'); s.hero('p2_11', W / 2, G, 1.05);
+      [['p2_10', 80, 560, -1], ['p2_12', W - 80, 560, 1]].forEach(([k, x, y, d], i) => { const c = s.add.image(x, y, k).setScale(.9 * d, .9).setDepth(12).setAngle(d * 10); s.tweens.add({ targets: c, angle: d * -15, duration: 120, yoyo: true, delay: 250 + i * 150 });
+        s.time.delayedCall(250 + i * 150, () => { SFX.cracker(); s.add.particles(0, 0, 'px', { speed: { min: 300, max: 700 }, angle: d > 0 ? { min: 200, max: 250 } : { min: 290, max: 340 }, gravityY: 700, lifespan: 1800, rotate: { start: 0, end: 720 }, scaleY: { start: 1.2, end: -1.2, ease: FLUTTER }, tint: COLORS, emitting: false }).setDepth(40).explode(50, x - d * 40, y - 60); s.cameras.main.shake(80, .006); }); });
+      s.say(null, 190, 500); } },
+    { name: '大漁旗', desc: '日の出の海で、大漁旗をふる。空から鯛がふってくる', bg: '#ffe8a3', run(s) {
+      s.bgi('wave'); s.hero('p3_01', W / 2, G + 20, 1.2); s.shower('p3_06', .35, 1800, 140); s.say('大漁！', 190, 300, '#e03131'); } },
+    { name: '鯛でドヤ', desc: '大きな鯛をかかえてフフン', bg: '#ffe8a3', run(s) {
+      s.bgi('wave'); s.hero('p3_02', W / 2 - 50, G + 10, 1.25, 0, 6); s.hero('p3_03', W / 2 + 170, G + 10, .9, 250); s.sparkle(W / 2 - 60, G - 260, 140, 1500); s.say(null, 190, 300, '#e03131'); } },
+    { name: '網に大漁', desc: '網を引くと魚とタコと宝箱', bg: '#ffe8a3', run(s) {
+      s.bgi('wave'); const h = s.pop('p3_04', W / 2, G + 10, 1.25); s.tweens.add({ targets: h, x: W / 2 - 18, duration: 300, yoyo: true, repeat: -1, ease: 'Sine.inOut', delay: 450 });
+      s.time.delayedCall(500, () => s.fountain(W / 2 + 150, G - 120, 1200)); s.say(null, 190, 300, '#e03131'); } },
+    { name: 'おみこし', desc: 'お祭りの夜、たまごのおみこしでワッショイ', bg: '#1b1d3a', run(s) {
+      s.bgi('festival'); const m = s.add.image(-260, G + 20, 'p3_05').setOrigin(.5, 1).setScale(1.15).setDepth(10);
+      s.tweens.add({ targets: m, x: W / 2, duration: 900, ease: 'Cubic.out' }); s.tweens.add({ targets: m, y: G - 10, duration: 220, yoyo: true, repeat: -1 });
+      s.chant(['ワッショイ！', 'ワッショイ！'], 1800); s.say(null, 190, 700, '#ffb100'); } },
+    { name: 'お祭り行列', desc: 'ちょうちんがゆれて、太鼓がドン、おみこし行列が通る', bg: '#1b1d3a', run(s) {
+      s.bgi('festival'); [[70, 150], [W - 70, 150]].forEach(([x, y]) => { const l = s.add.image(x, y, 'p3_09').setOrigin(.5, 0).setScale(.7).setDepth(12); s.tweens.add({ targets: l, angle: { from: -8, to: 8 }, duration: 600, yoyo: true, repeat: -1 }); });
+      const d = s.add.image(W - 110, G - 150, 'p3_07').setScale(.75).setDepth(9); s.tweens.add({ targets: d, scale: .85, duration: 90, yoyo: true, repeat: -1, repeatDelay: 300 });
+      const p = s.add.image(-320, G + 40, 'p3_11').setOrigin(.5, 1).setScale(1).setDepth(10); s.tweens.add({ targets: p, x: W + 340, duration: 3200, ease: 'Linear' }); s.tweens.add({ targets: p, y: G + 28, duration: 200, yoyo: true, repeat: -1 });
+      s.chant(['ドン！', 'ワッショイ！', 'ドドン！'], 2000); s.say(null, 190, 300, '#ffb100'); } },
+    { name: '大漁船', desc: '大漁旗の船が波にゆられて、魚のおけ', bg: '#ffe8a3', run(s) {
+      s.bgi('wave'); const b = s.pop('p3_08', W / 2, G - 60, 1.3); s.tweens.add({ targets: b, angle: { from: -5, to: 5 }, y: G - 75, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.inOut', delay: 450 });
+      s.hero('p3_10', W - 110, G + 40, .8, 300, 6); s.say('大漁！', 190, 300, '#e03131'); } },
+    { name: '優勝トロフィー', desc: 'スタジアムでトロフィーをかかげる', bg: '#1b1d3a', run(s) {
+      s.bgi('stadium'); s.hero('p4_01', W / 2, G, 1.25); s.rain(1600, 6); s.flashes(1600); s.say(null, 190, 300, '#ffb100'); } },
+    { name: 'ゴール！', desc: 'サッカーでゴールを決める', bg: '#1b1d3a', run(s) {
+      s.bgi('stadium'); const h = s.pop('p4_02', W / 2, G, 1.15); s.time.delayedCall(350, () => { s.cameras.main.shake(200, .012); SFX.whistle(); SFX.cheer(); s.rings(W / 2 + 120, G - 160, 0xffffff, 3, 120); });
+      s.say('ゴーール！', 190, 350, '#ff922b'); } },
+    { name: '表彰台', desc: '1位の台の上でナンバーワン', bg: '#bfe6ff', run(s) {
+      s.bgi('meadow'); s.rays(W / 2, G - 260, 0xffd23f, .3); s.hero('p4_03', W / 2, G, 1.4, 0, 4); s.rain(1400, 8); s.say(null, 190, 300, '#ffb100'); } },
+    { name: 'ダンクシュート', desc: '体育館でダンク！ ヒヨコが「おおー！」', bg: '#c99a5b', run(s) {
+      s.bgi('gym'); const h = s.add.image(W / 2 + 40, G + 200, 'p4_10').setOrigin(.5, 1).setScale(1.2).setDepth(10);
+      s.tweens.add({ targets: h, y: G - 40, duration: 450, ease: 'Quad.out', onComplete: () => { s.cameras.main.shake(150, .01); SFX.taiko(); s.burst(W / 2 + 160, G - 260, 50); } });
+      s.hero('p4_09', 110, G + 20, .8, 500); s.say(null, 190, 500); } },
+    { name: '優勝旗', desc: '優勝旗がはためいて、金メダルが下りてくる', bg: '#1b1d3a', run(s) {
+      s.bgi('stadium'); const f = s.add.image(150, G + 30, 'p4_11').setOrigin(.2, 1).setScale(1.3).setDepth(9); s.tweens.add({ targets: f, angle: { from: -4, to: 4 }, duration: 380, yoyo: true, repeat: -1 });
+      const m = s.add.image(W - 160, -300, 'p4_12').setOrigin(.5, 0).setScale(1.2).setDepth(10); s.tweens.add({ targets: m, y: 330, duration: 700, ease: 'Bounce.out', delay: 200 }); s.flashes(1500); s.say(null, 190, 500, '#ffb100'); } },
+    { name: '金の雨', desc: 'お札と金貨がふりそそぐ（レインメーカー）', bg: '#f3e0c0', run(s) {
+      s.bgi('royal'); s.hero('p5_01', W / 2, G, 1.3); s.shower('p5_14', .22, 1600, 160); s.fountain(W / 2, G - 200, 1400); s.say(null, 190, 300, '#ffb100'); } },
+    { name: 'チャンピオンベルト', desc: 'ベルトを巻いてドヤ。フラッシュの嵐', bg: '#1b1d3a', run(s) {
+      s.bgi('carpet'); s.hero('p5_02', W / 2 - 60, G, 1.25, 0, 4); s.hero('p5_03', W / 2 + 160, G, .95, 250); s.flashes(1800); s.say(null, 190, 300, '#ffb100'); } },
+    { name: 'レッドカーペット', desc: 'サングラスで赤じゅうたん。パパラッチのフラッシュ', bg: '#1b1d3a', run(s) {
+      s.bgi('carpet'); s.hero('p5_04', W / 2, G + 20, 1.35, 0, 4); s.flashes(2200); s.say(null, 190, 300, '#ffb100'); } },
+    { name: '財宝の山', desc: '金塊と宝の山の上でドヤ', bg: '#f3e0c0', run(s) {
+      s.bgi('royal'); s.rays(W / 2, G - 200, 0xffd23f, .35); s.hero('p5_05', W / 2, G + 10, 1.3, 0, 4); s.hero('p5_14', 90, G + 30, .7, 300, 4); s.fountain(W / 2, G - 150, 1500); s.say(null, 190, 300, '#ffb100'); } },
+    { name: '山頂', desc: '山のてっぺんに旗を立ててバンザイ', bg: '#bfe6ff', run(s) {
+      s.bgi('meadow'); const h = s.add.image(W / 2, G + 300, 'p5_06').setOrigin(.5, 1).setScale(1.35).setDepth(10); s.tweens.add({ targets: h, y: G + 20, duration: 700, ease: 'Cubic.out' });
+      s.time.delayedCall(700, () => { s.rings(W / 2 + 40, G - 330, 0xffffff, 2, 150); s.burst(W / 2, G - 330, 50); }); s.say(null, 190, 700); } },
+    { name: '制覇したぞ', desc: 'たいまつの闘技場で、ヒヨコが制覇宣言', bg: '#1b1d3a', run(s) {
+      s.bgi('torch'); s.hero('p5_07', W / 2, G + 10, 1.4); s.time.delayedCall(300, () => s.cameras.main.shake(200, .01)); s.add.particles(W / 2, H, 'dot', { x: { min: -W / 2, max: W / 2 }, speedY: { min: -300, max: -140 }, lifespan: 1600, scale: { start: .6, end: 0 }, tint: [0xff922b, 0xffd43b, 0xff6b6b], blendMode: 'ADD', frequency: 30 }).setDepth(5);
+      s.say(null, 190, 300, '#ff6b6b'); } },
+    { name: 'ジュースタワー', desc: 'グラスのタワーにジュースを注ぐ。泡がしゅわしゅわ', bg: '#f3e0c0', run(s) {
+      s.bgi('royal'); s.hero('p5_08', W / 2, G + 10, 1.3, 0, 4);
+      s.add.particles(W / 2 - 80, G - 200, 'dot', { x: { min: -80, max: 80 }, y: { min: -60, max: 140 }, speedY: { min: -120, max: -40 }, lifespan: 900, scale: { start: .35, end: 0 }, tint: 0xfff3bf, alpha: { start: .9, end: 0 }, frequency: 40 }).setDepth(20);
+      s.say(null, 190, 300, '#ffb100'); } },
+    { name: '銅像が建つ', desc: '金のニワトリの像が建ち、ヒヨコたちがパチパチ', bg: '#bfe6ff', run(s) {
+      s.bgi('meadow'); const st = s.add.image(W / 2, G + 400, 'p5_09').setOrigin(.5, 1).setScale(1.55).setDepth(10);
+      s.tweens.add({ targets: st, y: G + 20, duration: 900, ease: 'Cubic.out', onComplete: () => { s.rays(W / 2, G - 300, 0xffd23f, .35); s.sparkle(W / 2, G - 300, 120, 1500); } });
+      s.chant(['パチパチ', 'パチパチ'], 1600); s.say(null, 170, 900, '#ffb100'); } },
+    { name: 'リムジン', desc: 'リムジンで登場。「やぁみんな！」', bg: '#1b1d3a', run(s) {
+      s.bgi('carpet'); const c = s.add.image(W + 330, G + 20, 'p5_10').setOrigin(.5, 1).setScale(1.25).setDepth(10);
+      s.tweens.add({ targets: c, x: W / 2, duration: 900, ease: 'Cubic.out' }); s.time.delayedCall(900, () => s.flashes(1500)); s.say(null, 190, 900, '#ffb100'); } },
+    { name: '黄金像', desc: '「GREAT」の黄金ニワトリ像がせり上がる', bg: '#f3e0c0', run(s) {
+      s.bgi('royal'); s.rays(W / 2, G - 250, 0xffd23f, .45); const st = s.add.image(W / 2, G + 400, 'p5_13').setOrigin(.5, 1).setScale(1.6).setDepth(10);
+      s.tweens.add({ targets: st, y: G + 10, duration: 900, ease: 'Cubic.out', onComplete: () => s.sparkle(W / 2, G - 230, 140, 1600) }); s.say(null, 180, 900, '#ffb100'); } },
+    // ---- ここから「急に劇画」（めったに出ないレア演出にする想定） ----
+    { name: '劇画：感謝', desc: 'レア。急に劇画タッチ。「感謝…!!」「アニキィー!!」', bg: '#000000', run(s) { s.gekiga('p6_01'); } },
+    { name: '劇画：これ利', desc: 'レア。メダルを手に「これ利…!!」「やったぜ…!!」', bg: '#000000', run(s) { s.gekiga('p6_03'); } },
+    { name: '劇画：咆哮', desc: 'レア。咆哮するニワトリ「ドォォン!!」', bg: '#000000', run(s) { s.gekiga('p6_04'); s.time.delayedCall(450, () => SFX.crow()); } },
+    { name: '劇画：コケコッコー', desc: 'レア。「コケコッコーーッ!!!」「ピヨォーッ!!!」', bg: '#000000', run(s) { s.gekiga('p6_05'); s.time.delayedCall(500, () => SFX.crow()); } },
+    { name: '劇画：お前が1位だ', desc: 'レア。親指を立てて「お前が…1位だ…」', bg: '#000000', run(s) { s.gekiga('p6_06'); } },
+    { name: '劇画：生まれたッ', desc: 'レア。「バリバリバリッ!!」「生まれたッ…!!」', bg: '#000000', run(s) { s.gekiga('p6_07'); } },
+    { name: '劇画：燃えるトロフィー', desc: 'レア。たいまつの闘技場で、燃えるトロフィー「メラメラ」', bg: '#000000', run(s) {
+      s.bgi('torch'); s.cameras.main.flash(250, 255, 120, 0); const t = s.add.image(W / 2, 480, 'p6_08').setScale(3).setAlpha(0).setDepth(20);
+      s.tweens.add({ targets: t, scale: 1.7, alpha: 1, duration: 250, ease: 'Cubic.in', onComplete: () => { s.cameras.main.shake(250, .02); s.textAt = s.time.now; SFX.impact(); } });
+      s.add.particles(W / 2, 560, 'dot', { x: { min: -150, max: 150 }, speedY: { min: -360, max: -160 }, lifespan: 1200, scale: { start: .8, end: 0 }, tint: [0xff922b, 0xffd43b, 0xff6b6b], blendMode: 'ADD', frequency: 20 }).setDepth(19); } },
+    { name: '劇画：覇メダル', desc: 'レア。嵐の海に「覇」のメダル', bg: '#000000', run(s) {
+      s.bgi('storm'); s.time.addEvent({ delay: 500, repeat: 3, callback: () => { s.cameras.main.flash(90, 230, 240, 255); SFX.thunder(); } });
+      const m = s.add.image(W / 2, -300, 'p6_09').setScale(1.8).setDepth(20); s.tweens.add({ targets: m, y: 480, duration: 450, ease: 'Cubic.in', onComplete: () => { s.cameras.main.shake(300, .025); s.textAt = s.time.now; SFX.impact(); s.tweens.add({ targets: m, angle: { from: -6, to: 6 }, duration: 700, yoyo: true, repeat: -1 }); } }); } },
+  );
+
+  // ---- フレーズ：[大きい文字, 小さいツッコミ] ----
+  const POOL = [
+    ['正解！', 'ヒヨコも感心しています'], ['天才あらわる', '（ニワトリ調べ）'], ['歴史に残る正解', 'たぶん教科書に載る'],
+    ['エッグセレント！', '卵だけに'], ['トリあえず正解！', ''], ['たまげた！', 'たまごだけに'], ['コケない！', 'ニワトリなのに'],
+    ['宇宙が拍手', '（音は出ません）'], ['ピカイチ！', 'ニワトリ界で'], ['神回！', '今日のこの1問'], ['ノーベル正解賞', '受賞おめでとうございます'],
+    ['殿堂入り', 'ヒヨコ界で'], ['国宝級', '文化庁に連絡しました（うそ）'], ['ピヨピヨ！', '訳：天才ですね'], ['コケコッコー！', '意味：正解です'],
+    ['伝説のはじまり', 'ここから'], ['優勝！', '何の大会かは不明'], ['脳みそ満開', '春です'], ['うますぎる', '答えが'],
+    ['正解、いただきました', 'ごちそうさまです'], ['おみごと！', 'ヒヨコが拍手しています'], ['すごすぎる', 'ニワトリが二度見した'], ['今日イチ！', 'まだ朝かもしれないけど'],
+    ['脳が光ってる', 'まぶしい'], ['全世界が祝福', '（ヒヨコ調べ）'], ['卵、追加で', 'ごほうびです'], ['羽ばたけ！', 'どこまでも'],
+    ['ピヨ…！', '（感動で言葉にならない）'], ['ブラボー！', 'スタンディングオベーション'], ['正解の神', 'ニワトリが拝んでいます'],
+    ['ピヨ界のスター', 'サイン会は未定'], ['満場一致', 'ヒヨコ3羽中3羽'], ['やったね！', 'ほら、ヒヨコも'], ['朝焼けよりまぶしい', 'その答え'],
+  ];
+  const EGG = [['うまれた！', 'おめでとう、ぼく'], ['エッグセレント！', '卵だけに'], ['たまげた！', 'たまごだけに'], ['ハッピーバースデー', 'いま生まれたので']];
+  const GOLD = [['ゴールデン正解', '金の卵、ゲット'], ['金運アップ', 'たぶん'], ['大当たり！', 'ニワトリもびっくり'], ['ボーナス！', '卵1個ぶん']];
+  const FINAL = [['全問正解！', '満場一致で天才'], ['全問正解！', 'ヒヨコ一同より'], ['全問正解！', '歴史がうごいた'], ['全問正解！', '今夜は赤飯']];
+  const lastPick = new Map();
+  // 山を切ったトランプのように、全部出るまで同じフレーズは出さない
+  const phrase = pool => { let d = lastPick.get(pool); if (!d || !d.length) { d = Phaser.Utils.Array.Shuffle([...pool.keys()]); lastPick.set(pool, d); } return pool[d.pop()]; };
+
+  // ---- 背景（番号ごと） ----
+  const BD = [
+    ['sunburst', 0xffe8a3, 0xfff6e0], ['dots', 0xffeef2, 0xffc9d6], ['sky'], ['sky'], ['stripes', 0xe8f6ff, 0xcfe8ff], ['gingham', 0xfff1e6, 0xffc9a8],
+    ['byobu'], ['kouhaku'], ['dots', 0xfffaf0, 0xffd6d6], ['sunburst', 0xffd98a, 0xfff1d6], ['spot'], ['none'],
+    ['night'], ['dots', 0xffeef2, 0xffb8cc], ['stripes', 0xeafbe9, 0xc9f0c4], ['gingham', 0xfff6e0, 0xffe08a], ['none'], ['sky'],
+    ['sunburst', 0xffc9d6, 0xffeef2], ['sunrise'], ['sky'], ['sky'], ['sky'], ['gingham', 0xfffaf0, 0xffc9c9],
+    ['night'], ['dots', 0xfff6e0, 0xffe08a], ['stripes', 0xe8f6ff, 0xd0e4ff], ['byobu'], ['kouhaku'], ['none'],
+  ];
+
+  // ---- 効果音（Web Audio で作る。ファイルなし） ----
+  const SFX = (() => {
+    let ac = null, master = null, on = true, nb = null;
+    try { on = localStorage.getItem('celebrate-sound') !== '0'; } catch (e) {}
+    const ctx = () => { if (!on) return null; try {
+      if (!ac) { ac = new (window.AudioContext || window.webkitAudioContext)(); master = ac.createGain(); master.gain.value = .55; master.connect(ac.destination); }
+      if (ac.state === 'suspended') ac.resume(); return ac; } catch (e) { return null; } };
+    const last = {}, gate = (n, ms) => { const t = performance.now(); if (last[n] && t - last[n] < ms) return false; last[n] = t; return true; };
+    const tone = (c, { at = 0, f, f2 = f, len = .15, type = 'sine', vol = .2 }) => {
+      const o = c.createOscillator(), g = c.createGain(), t0 = c.currentTime + at; o.type = type;
+      o.frequency.setValueAtTime(f, t0); if (f2 !== f) o.frequency.exponentialRampToValueAtTime(f2, t0 + len * .85);
+      g.gain.setValueAtTime(.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + .006); g.gain.exponentialRampToValueAtTime(.0001, t0 + len);
+      o.connect(g).connect(master); o.start(t0); o.stop(t0 + len + .05); };
+    const noise = (c, { at = 0, len = .2, vol = .2, type = 'bandpass', freq = 2000, f2, q = 1 }) => {
+      if (!nb) { nb = c.createBuffer(1, c.sampleRate * 2, c.sampleRate); const d = nb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+      const t0 = c.currentTime + at, src = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain();
+      src.buffer = nb; fl.type = type; fl.frequency.setValueAtTime(freq, t0); if (f2) fl.frequency.exponentialRampToValueAtTime(f2, t0 + len); fl.Q.value = q;
+      g.gain.setValueAtTime(.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + .004); g.gain.exponentialRampToValueAtTime(.0001, t0 + len);
+      src.connect(fl).connect(g).connect(master); src.start(t0, Math.random() * 1.5); src.stop(t0 + len + .05); };
+    // 効果音ラボ（https://soundeffect-lab.info/ ）の音。規約で再配布が禁止なので、非公開の ankicard-data の se/ に置き、PC で試すときはそこから読む。
+    // 読めないとき（公開のページなど）は、下の作った音で鳴らす。[ファイル名, 音量, 長さの上限（秒）, 次に鳴らせるまで（ms）]
+    const SE_DIR = '../../data/se/';
+    const FILES = {
+      fanfare: [['trumpet1', 'jajean1'], .55, 2.2, 600], cracker: ['cracker1', .6, 1.2, 150], firework: ['fireworks1', .5, 2.4, 250],
+      applause: ['clapping-hands1', .45, 1.8, 900], cheer: ['people-stadium-cheer1', .35, 2, 1500], sparkle: ['kira1', .3, .8, 350],
+      chime: ['shine4', .4, 1.4, 500], coin: ['money1', .5, 1.6, 700], shutter: ['camera-press-conference-shutter1', .45, 2, 1800],
+      taiko: ['drum-japanese1', .7, 1.2, 250], impact: ['don-1', .9, 2.2, 600], roll: ['drum-roll1', .5, .6, 800], thunder: ['thunder1', .55, 1.6, 400],
+      chirp: ['chick-cry1', .45, 1, 900], crow: ['chicken-cry1', .55, 2, 1200], pop: ['puyon1', .5, .5, 70], boing: ['boyoyon1', .45, 1, 600],
+      splash: ['wave2', .45, 1.5, 1200], whistle: ['police-whistle1', .45, 1, 600],
+    };
+    const BUF = {}; window.__sfxBuf = BUF;   // 確かめる用
+    (async () => { try {
+      const dc = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 1, 44100);
+      const names = [...new Set(Object.values(FILES).flatMap(v => [].concat(v[0])))];
+      await Promise.all(names.map(async f => { try {
+        const r = await fetch(SE_DIR + f + '.mp3'); if (!r.ok) return;
+        const ab = await r.arrayBuffer(); const buf = await new Promise((ok, ng) => dc.decodeAudioData(ab, ok, ng));
+        const ch = buf.getChannelData(0); let i = 0; while (i < ch.length && Math.abs(ch[i]) < .01) i++;
+        BUF[f] = { buf, off: i < ch.length ? Math.max(0, i / buf.sampleRate - .003) : 0 };
+      } catch (e) {} }));
+    } catch (e) {} })();
+    const playFile = (c, f, vol, max) => {
+      const b = BUF[f]; if (!b) return false;
+      const src = c.createBufferSource(), g = c.createGain(), t0 = c.currentTime, len = Math.min(max, b.buf.duration - b.off);
+      src.buffer = b.buf; g.gain.setValueAtTime(vol, t0); g.gain.setValueAtTime(vol, t0 + Math.max(0, len - .2)); g.gain.linearRampToValueAtTime(.0001, t0 + len);
+      src.connect(g).connect(master); src.start(t0, b.off); src.stop(t0 + len + .02); return true;
+    };
+    const go = (name, ms, fn) => () => { const c = ctx(); if (!c) return; const F = FILES[name];
+      if (F && BUF[[].concat(F[0])[0]]) { if (gate(name, F[3])) playFile(c, pick([].concat(F[0])), F[1], F[2]); return; }
+      if (fn && gate(name, ms)) fn(c); };
+    const api = {
+      get on() { return on; },
+      set(v) { on = v; try { localStorage.setItem('celebrate-sound', v ? '1' : '0'); } catch (e) {} if (v) ctx(); },
+      firework: go('firework', 250, c => { tone(c, { f: 600, f2: 2400, len: .5, type: 'triangle', vol: .05 }); setTimeout(() => api.boom(), 550); }),
+      cheer: go('cheer', 1500, c => api.applause(1400)),
+      crow: go('crow', 1200, c => { [0, .18, .36, .62].forEach((at, i) => tone(c, { at, f: [700, 900, 800, 1100][i], f2: [900, 800, 1100, 700][i], len: i === 3 ? .5 : .16, type: 'sawtooth', vol: .05 })); }),
+      whistle: go('whistle', 600, c => tone(c, { f: 2800, f2: 2900, len: .5, type: 'square', vol: .05 })),
+      pop: go('pop', 70, c => tone(c, { f: 420, f2: 1100, len: .09, vol: .22 })),
+      chirp: go('chirp', 160, c => { tone(c, { f: 2300, f2: 3100, len: .06, vol: .1 }); tone(c, { at: .09, f: 2400, f2: 3300, len: .07, vol: .1 }); }),
+      fanfare: go('fanfare', 300, c => { [[523, 0, .1], [659, .09, .1], [784, .18, .1], [1047, .3, .5]].forEach(([f, at, len]) => {
+        tone(c, { f, at, len, type: 'square', vol: .07 }); tone(c, { f: f / 2, at, len, type: 'triangle', vol: .14 }); tone(c, { f: f * 2, at, len: len * .7, vol: .04 }); }); }),
+      chime: go('chime', 250, c => [1319, 1661, 1976, 2637].forEach((f, i) => tone(c, { f, at: i * .06, len: .4, vol: .09 }))),
+      sparkle: go('sparkle', 90, c => tone(c, { f: rnd(2600, 4400), len: .12, vol: .05 })),
+      confetti: go('confetti', 180, c => { for (let i = 0; i < 7; i++) noise(c, { at: i * .025, len: .03, vol: .1, freq: rnd(3000, 7000), q: 3 }); }),
+      cracker: go('cracker', 120, c => { noise(c, { len: .25, vol: .45, type: 'highpass', freq: 2500 }); tone(c, { f: 1300, f2: 300, len: .08, type: 'square', vol: .08 }); }),
+      whoosh: go('whoosh', 150, c => noise(c, { len: .38, vol: .18, freq: 400, f2: 3500, q: .8 })),
+      boom: go('boom', 120, c => { tone(c, { f: 120, f2: 40, len: .55, vol: .45 }); noise(c, { len: .6, vol: .25, type: 'lowpass', freq: 900, f2: 200 });
+        for (let i = 0; i < 10; i++) noise(c, { at: .15 + i * rnd(.03, .07), len: .02, vol: .06, freq: rnd(3000, 8000), q: 4 }); }),
+      applause: (dur = 1200) => { const c = ctx(); if (!c || !gate('applause', 400)) return; for (let i = 0; i < dur / 25; i++) noise(c, { at: i * .025 + rnd(0, .02), len: .035, vol: rnd(.03, .09), freq: rnd(1200, 3500), q: 2 }); },
+      coin: go('coin', 90, c => { tone(c, { f: 988, len: .07, type: 'square', vol: .06 }); tone(c, { f: 1319, at: .07, len: .32, type: 'square', vol: .06 }); }),
+      shutter: go('shutter', 80, c => { noise(c, { len: .035, vol: .22, type: 'highpass', freq: 2500 }); noise(c, { at: .05, len: .05, vol: .16, type: 'highpass', freq: 1800 }); }),
+      taiko: go('taiko', 140, c => { tone(c, { f: 150, f2: 55, len: .38, vol: .55 }); noise(c, { len: .1, vol: .25, type: 'lowpass', freq: 500 }); }),
+      impact: go('impact', 400, c => { tone(c, { f: 95, f2: 28, len: 1.3, vol: .8 }); tone(c, { f: 60, f2: 25, len: 1, type: 'square', vol: .08 });
+        noise(c, { len: .9, vol: .45, type: 'lowpass', freq: 1500, f2: 90 }); noise(c, { len: .14, vol: .3, type: 'highpass', freq: 4000 }); }),
+      boing: go('boing', 300, c => tone(c, { f: 220, f2: 620, len: .22, type: 'triangle', vol: .16 })),
+      heart: go('heart', 260, c => tone(c, { f: 880, f2: 1320, len: .13, vol: .07 })),
+      note: go('note', 220, c => tone(c, { f: pick([523, 587, 659, 784, 880, 1047]), len: .2, type: 'triangle', vol: .1 })),
+      splash: go('splash', 500, c => noise(c, { len: .8, vol: .3, type: 'lowpass', freq: 2600, f2: 350 })),
+      thunder: go('thunder', 300, c => { noise(c, { len: 1.5, vol: .5, type: 'lowpass', freq: 700, f2: 120 }); tone(c, { f: 55, f2: 30, len: 1.1, vol: .35 }); }),
+      roll: go('roll', 500, c => { for (let i = 0; i < 22; i++) noise(c, { at: i * .032, len: .03, vol: .04 + i * .004, freq: 1800, q: 1.5 }); }),
+    };
+    // 拍手は長さを渡すので、ファイルがあればそちらで
+    const synthApplause = api.applause;
+    api.applause = (dur = 1200) => { const c = ctx(); if (!c) return; const F = FILES.applause;
+      if (BUF[F[0]]) { if (gate('applauseF', F[3])) playFile(c, F[0], F[1], Math.min(F[2], dur / 1000 + .3)); } else synthApplause(dur); };
+    return api;
+  })();
+
+  class Party extends Phaser.Scene {
+    constructor() { super('party'); }
+    init(d) { this.n = d.n || 0; }
+    preload() {
+      for (const k of NAMES) if (!this.textures.exists(k)) this.load.image(k, IMG + k + '.png');
+      if (!this.textures.exists('bg_01')) this.load.image('bg_01', IMG + 'bg_01.jpg');
+      for (const k of P) if (!this.textures.exists(k)) this.load.image(k, IMG + k + '.png');
+      for (const k of BGS) if (!this.textures.exists('bg_' + k)) this.load.image('bg_' + k, IMG + 'bg_' + k + '.jpg');
+    }
+    create() {
+      this.makeTextures();
+      const e = E[this.n];
+      this.cameras.main.setBackgroundColor(e.bg); this.textAt = null;
+      this.backdrop(...(BD[this.n] || ['none']));
+      e.run(this);
+    }
+    makeTextures() {
+      if (this.textures.exists('px')) return;
+      const g = this.make.graphics({ x: 0, y: 0, add: false });
+      g.fillStyle(0xffffff); g.fillRect(0, 0, 14, 9); g.generateTexture('px', 14, 9); g.clear();
+      g.fillStyle(0xffffff); g.fillCircle(8, 8, 8); g.generateTexture('dot', 16, 16); g.clear();
+      g.fillStyle(0xffffff); g.fillPoints([{ x: 10, y: 0 }, { x: 12.5, y: 7.5 }, { x: 20, y: 10 }, { x: 12.5, y: 12.5 }, { x: 10, y: 20 }, { x: 7.5, y: 12.5 }, { x: 0, y: 10 }, { x: 7.5, y: 7.5 }], true); g.generateTexture('glint', 20, 20); g.clear();
+      g.fillStyle(0xffffff); g.fillPoints([{ x: 16, y: 0 }, { x: 20, y: 12 }, { x: 32, y: 16 }, { x: 20, y: 20 }, { x: 16, y: 32 }, { x: 12, y: 20 }, { x: 0, y: 16 }, { x: 12, y: 12 }], true); g.generateTexture('spark', 32, 32); g.clear();
+      const st = []; for (let i = 0; i < 10; i++) { const r = i % 2 ? 7 : 16, a = -Math.PI / 2 + i * Math.PI / 5; st.push({ x: 16 + r * Math.cos(a), y: 16 + r * Math.sin(a) }); }
+      g.fillStyle(0xffffff); g.fillPoints(st, true); g.generateTexture('star', 32, 32); g.clear();
+      g.fillStyle(0xffffff); g.fillCircle(10, 11, 10); g.fillCircle(26, 11, 10); g.fillTriangle(1, 15, 35, 15, 18, 35); g.generateTexture('heart', 36, 36); g.clear();
+      g.lineStyle(8, 0xffffff); g.strokeCircle(64, 64, 58); g.generateTexture('ring', 128, 128); g.clear();
+      g.fillStyle(0xffffff); g.fillTriangle(0, 0, 46, 0, 23, 340); g.generateTexture('ray', 46, 340); g.clear();
+      g.fillStyle(0xffffff); g.fillEllipse(32, 38, 60, 74); g.fillTriangle(26, 74, 38, 74, 32, 82); g.lineStyle(2, 0xcfcfcf); g.lineBetween(32, 82, 32, 170);
+      g.fillStyle(0xffffff, .55); g.fillEllipse(20, 24, 12, 20); g.generateTexture('balloon', 64, 170); g.destroy();
+      const t2 = this.make.graphics({ x: 0, y: 0, add: false });
+      t2.fillStyle(0xffffff); t2.fillCircle(20, 20, 11); t2.fillCircle(60, 60, 11); t2.generateTexture('tile_dots', 80, 80); t2.clear();
+      t2.lineStyle(22, 0xffffff); t2.lineBetween(-20, 100, 100, -20); t2.lineBetween(-60, 60, 60, -60); t2.lineBetween(20, 140, 140, 20); t2.generateTexture('tile_stripes', 80, 80); t2.clear();
+      t2.fillStyle(0xffffff, .55); t2.fillRect(0, 0, 30, 60); t2.fillRect(0, 0, 60, 30); t2.generateTexture('tile_gingham', 60, 60); t2.clear();
+      t2.fillStyle(0xffffff); t2.fillCircle(40, 50, 30); t2.fillCircle(80, 38, 38); t2.fillCircle(122, 52, 28); t2.fillRect(40, 50, 82, 30); t2.generateTexture('cloud', 160, 82); t2.destroy();
+      const nc = this.textures.createCanvas('note', 44, 52), c = nc.getContext();
+      c.fillStyle = '#fff'; c.font = 'bold 44px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('♪', 22, 28); nc.refresh();
+    }
+    backdrop(kind, c1, c2) {
+      const D = -10, g = () => this.add.graphics().setDepth(D);
+      if (kind === 'sunburst') { this.cameras.main.setBackgroundColor(c2); const c = this.add.container(W / 2, 430).setDepth(D), gr = this.add.graphics(); gr.fillStyle(c1);
+        for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2, b = a + Math.PI / 18; gr.fillTriangle(0, 0, Math.cos(a) * 1200, Math.sin(a) * 1200, Math.cos(b) * 1200, Math.sin(b) * 1200); }
+        c.add(gr); this.tweens.add({ targets: c, angle: 360, duration: 24000, repeat: -1 }); }
+      else if (kind === 'dots' || kind === 'stripes' || kind === 'gingham') { this.cameras.main.setBackgroundColor(c1);
+        const t = this.add.tileSprite(W / 2, H / 2, W, H, 'tile_' + kind).setTint(c2).setDepth(D);
+        this.tweens.add({ targets: t, tilePositionX: 160, tilePositionY: kind === 'stripes' ? 0 : 160, duration: 6000, repeat: -1 }); }
+      else if (kind === 'sky') { const s = g(); s.fillGradientStyle(0x74c0fc, 0x74c0fc, 0xe7f5ff, 0xe7f5ff, 1); s.fillRect(0, 0, W, H);
+        s.fillStyle(0xb2f2bb); s.fillRect(0, G - 10, W, H - G + 10); s.fillStyle(0x8ce99a); s.fillRect(0, G - 10, W, 14);
+        for (let i = 0; i < 4; i++) { const cl = this.add.image(rnd(0, W), rnd(80, 480), 'cloud').setScale(rnd(.7, 1.3)).setAlpha(.95).setDepth(D);
+          this.tweens.add({ targets: cl, x: cl.x + rnd(60, 140), duration: rnd(5000, 8000), yoyo: true, repeat: -1, ease: 'Sine.inOut' }); } }
+      else if (kind === 'kouhaku') { this.cameras.main.setBackgroundColor(0xfff6e0); const s = g();
+        for (let i = 0; i < 13; i++) { s.fillStyle(i % 2 ? 0xffffff : 0xe03131); s.fillRect(i * 45, 0, 45, 210); }
+        s.fillStyle(0x4a2412); s.fillRect(0, 205, W, 8);
+        for (let i = 0; i < 6; i++) { s.fillStyle(0xf2c14e); s.fillCircle(45 + i * 90, 215, 10); }
+        s.fillStyle(0xf3e0c0); s.fillRect(0, G - 10, W, H); }
+      else if (kind === 'byobu') { this.cameras.main.setBackgroundColor(0x7a1f1f); const s = g(), pw = W / 6;
+        for (let i = 0; i < 6; i++) { const a = i % 2 ? 0xf7d774 : 0xe4b93c, b = i % 2 ? 0xe4b93c : 0xf7d774; s.fillGradientStyle(a, b, a, b, 1); s.fillRect(i * pw, 40, pw, 720); }
+        s.lineStyle(4, 0x8a5a14); for (let i = 1; i < 6; i++) s.lineBetween(i * pw, 40, i * pw, 760); s.strokeRect(2, 40, W - 4, 720);
+        for (let i = 0; i < 26; i++) { s.fillStyle(0xfff3bf, rnd(.4, .9)); const z = rnd(10, 26); s.fillRect(rnd(10, W - 30), rnd(60, 730), z, z); }
+        s.fillStyle(0xc92a2a); s.fillRect(0, 760, W, H - 760); s.fillStyle(0xa61e1e); s.fillRect(0, 760, W, 10); }
+      else if (kind === 'sunrise') { const s = g(); s.fillGradientStyle(0xff8787, 0xff8787, 0xffe8a3, 0xffe8a3, 1); s.fillRect(0, 0, W, H);
+        s.fillStyle(0xffd43b); s.fillCircle(W / 2, 470, 120); s.fillStyle(0xfff3bf, .5); s.fillCircle(W / 2, 470, 160);
+        s.fillStyle(0x4c6ef5); s.fillTriangle(-120, G + 20, W / 2, 470, W + 120, G + 20);
+        s.fillStyle(0xffffff); s.fillPoints([{ x: W / 2 - 95, y: 560 }, { x: W / 2, y: 470 }, { x: W / 2 + 95, y: 560 }, { x: W / 2 + 55, y: 545 }, { x: W / 2 + 25, y: 575 }, { x: W / 2 - 10, y: 548 }, { x: W / 2 - 45, y: 578 }], true);
+        s.fillStyle(0x8ce99a); s.fillRect(0, G - 10, W, H); }
+      else if (kind === 'spot') { this.cameras.main.setBackgroundColor(0x1b1d3a); const s = g(); s.fillStyle(0xfff3bf, .16);
+        s.fillPoints([{ x: W / 2 - 50, y: 0 }, { x: W / 2 + 50, y: 0 }, { x: W / 2 + 250, y: G + 20 }, { x: W / 2 - 250, y: G + 20 }], true);
+        s.fillStyle(0xfff3bf, .25); s.fillEllipse(W / 2, G + 10, 500, 90); }
+      else if (kind === 'night') { this.cameras.main.setBackgroundColor(0x141a3a); this.starfield(); }
+    }
+    // ---- 部品（31〜で使う） ----
+    bgi(name) {
+      if (name === 'wave' || name === 'storm') SFX.splash(); if (name === 'stadium' || name === 'gym' || name === 'carpet' || name === 'torch') SFX.cheer(); if (name === 'barn' || name === 'meadow') SFX.chirp(); const b = this.add.image(W / 2, H / 2, 'bg_' + name).setDepth(-10); b.setScale(Math.max(W / b.width, H / b.height)); return b; }
+    hero(key, x, y, sc, delay = 0, h = 12) { return this.bob(this.pop(key, x, y, sc, delay), h); }
+    shower(key, sc, dur, freq = 120) {
+      SFX.whoosh(); if (key === 'p5_14') this.time.addEvent({ delay: 160, repeat: Math.floor(dur / 160), callback: () => SFX.coin() });
+      const e = this.add.particles(0, -80, key, { x: { min: 20, max: W - 20 }, speedY: { min: 300, max: 520 }, speedX: { min: -60, max: 60 }, rotate: { start: rnd(-40, 0), end: rnd(200, 400) },
+        scale: { min: sc * .7, max: sc * 1.2 }, lifespan: 3000, frequency: freq }).setDepth(30);
+      this.time.delayedCall(dur, () => e.stop());
+    }
+    flashes(dur) {
+      this.time.addEvent({ delay: 110, repeat: Math.floor(dur / 110), callback: () => {
+        SFX.shutter(); const x = rnd(30, W - 30), y = rnd(320, 760), f = this.add.image(x, y, 'spark').setTint(0xffffff).setScale(0).setDepth(35).setBlendMode('ADD');
+        const d = this.add.image(x, y, 'dot').setTint(0xffffff).setScale(0).setAlpha(.8).setDepth(34).setBlendMode('ADD');
+        this.tweens.add({ targets: f, scale: rnd(2, 3.5), alpha: { from: 1, to: 0 }, angle: 45, duration: 260, onComplete: () => f.destroy() });
+        this.tweens.add({ targets: d, scale: rnd(3, 5), alpha: 0, duration: 220, onComplete: () => d.destroy() }); } });
+    }
+    chant(words, dur) {
+      this.time.addEvent({ delay: 330, repeat: Math.floor(dur / 330), callback: () => {
+        const w = pick(words); if (/パチ/.test(w)) SFX.applause(300); else SFX.taiko();
+        const t = this.add.text(rnd(90, W - 90), rnd(330, 640), w, { fontFamily: F, fontSize: rnd(40, 56) + 'px', fontStyle: '900', color: '#ffffff', stroke: INK, strokeThickness: 10 })
+          .setOrigin(.5).setDepth(35).setAngle(rnd(-12, 12)).setScale(.3);
+        this.tweens.add({ targets: t, scale: 1, duration: 180, ease: 'Back.out' }); this.tweens.add({ targets: t, alpha: 0, y: t.y - 30, duration: 400, delay: 450, onComplete: () => t.destroy() }); } });
+    }
+    gekiga(key) {
+      const cam = this.cameras.main; cam.setBackgroundColor(0x000000);
+      const lines = this.add.container(W / 2, 440).setDepth(1);
+      for (let i = 0; i < 40; i++) { const a = i / 40 * Math.PI * 2; lines.add(this.add.image(Math.cos(a) * 230, Math.sin(a) * 230, 'ray').setOrigin(.5, 1).setRotation(a - Math.PI / 2).setScale(rnd(.1, .3), rnd(2, 3.2)).setTint(0xffffff).setAlpha(.7)); }
+      lines.setAlpha(0);
+      const im = this.add.image(W / 2, 440, key).setDepth(10), k = (W - 16) / im.width;
+      im.setScale(k * 1.8).setAlpha(0).setAngle(-4);
+      cam.flash(160, 255, 255, 255); SFX.roll();
+      this.tweens.add({ targets: im, scale: k, alpha: 1, angle: 0, duration: 230, delay: 120, ease: 'Cubic.in', onComplete: () => {
+        cam.shake(320, .03); lines.setAlpha(1); this.textAt = this.time.now; SFX.impact();
+        this.tweens.add({ targets: lines, angle: 6, scale: 1.1, duration: 2500 });
+        this.tweens.add({ targets: im, scale: k * 1.05, duration: 2500, ease: 'Sine.out' });
+        const r = this.add.text(W / 2, 860, 'レア演出', { fontFamily: F, fontSize: '40px', fontStyle: '900', color: '#ffd23f', stroke: '#000000', strokeThickness: 8 }).setOrigin(.5).setDepth(20).setScale(0);
+        this.tweens.add({ targets: r, scale: 1, duration: 300, delay: 300, ease: 'Back.out' }); } });
+    }
+    // ---- 部品 ----
+    pop(key, x, y, sc, delay = 0, depth = 10) {
+      const im = this.add.image(x, y, key).setOrigin(.5, 1).setScale(0).setDepth(depth);
+      this.time.delayedCall(delay, () => { SFX.pop(); if (/chick|p2_02|p2_04|p2_11|p3_03|p4_0[569]|p5_0[37]/.test(key)) SFX.chirp(); });
+      this.tweens.add({ targets: im, scale: sc, duration: 450, delay, ease: 'Back.out' }); return im;
+    }
+    bob(im, h = 16, dur = 380, delay = 450) { this.tweens.add({ targets: im, y: im.y - h, duration: dur, yoyo: true, repeat: -1, ease: 'Sine.inOut', delay }); return im; }
+    say(msg, y = 210, delay = 0, color = '#ff4d6d', size = 92) {
+      const pair = msg === null ? phrase(POOL) : Array.isArray(msg) ? phrase(msg) : [msg, ''];
+      msg = pair[0]; this.textAt = this.time.now + delay;
+      const chars = [...msg], st = { fontFamily: F, fontSize: size + 'px', fontStyle: '900' };
+      const probe = chars.map(ch => this.add.text(0, 0, ch, st)), ws = probe.map(t => t.width * .92); probe.forEach(t => t.destroy());
+      let total = ws.reduce((p, q) => p + q, 0); const k = Math.min(1, (W - 50) / total); total *= k;
+      const top = mix(color, '#ffffff', .55), bot = mix(color, '#000000', .12);
+      let x = W / 2 - total / 2; const front = [];
+      this.time.delayedCall(delay, () => { this.boom(W / 2, y, Phaser.Display.Color.HexStringToColor(color).color); SFX.fanfare(); SFX.cracker(); });
+      chars.forEach((ch, i) => {
+        const cx = x + ws[i] * k / 2; x += ws[i] * k;
+        const back = this.add.text(cx, y, ch, { ...st, color: '#ffffff', stroke: '#ffffff', strokeThickness: size * .34 }).setOrigin(.5).setDepth(59).setShadow(0, size * .09, 'rgba(74,36,18,.35)', 0, true, true);
+        const t = this.add.text(cx, y, ch, { ...st, stroke: INK, strokeThickness: size * .15 }).setOrigin(.5).setDepth(60);
+        const g = t.context.createLinearGradient(0, t.height * .2, 0, t.height * .8); g.addColorStop(0, top); g.addColorStop(.5, color); g.addColorStop(1, bot); t.setFill(g);
+        const pair = [back, t]; pair.forEach(o => o.setScale(k * 1.8).setAlpha(0).setY(y - 70).setAngle(rnd(-25, 25)));
+        this.tweens.add({ targets: pair, y, scale: k, alpha: 1, angle: 0, duration: 380, delay: delay + i * 55, ease: 'Back.out' });
+        this.tweens.add({ targets: pair, y: y - 12, duration: 260, yoyo: true, repeat: -1, repeatDelay: 900, delay: delay + 600 + i * 70, ease: 'Sine.out' });
+        front.push(t);
+      });
+      if (pair[1]) {
+        const sz = Math.min(38, (W - 60) / [...pair[1]].length);
+        const tt = this.add.text(W / 2, y + size * .62 + 18, pair[1], { fontFamily: F, fontSize: sz + 'px', fontStyle: '800', color: '#4a2412', stroke: '#ffffff', strokeThickness: 9 })
+          .setOrigin(.5).setDepth(61).setScale(0).setAngle(-3);
+        this.tweens.add({ targets: tt, scale: 1, duration: 320, delay: delay + chars.length * 55 + 320, ease: 'Back.out' });
+      }
+      return front;
+    }
+    // 文字が出た瞬間のはじけ：衝撃の輪・集中線・星・キラキラ・紙ふぶき
+    boom(x, y, color) {
+      [0, 90].forEach(d => { const r = this.add.image(x, y, 'ring').setTint(d ? 0xffffff : color).setScale(.2).setAlpha(.95).setDepth(55);
+        this.tweens.add({ targets: r, scale: 5.5, alpha: 0, duration: 520, delay: d, ease: 'Cubic.out', onComplete: () => r.destroy() }); });
+      const lines = this.add.container(x, y).setDepth(4);
+      for (let i = 0; i < 28; i++) { const a = i / 28 * Math.PI * 2 + rnd(-.05, .05), r0 = rnd(150, 230);
+        lines.add(this.add.image(Math.cos(a) * r0, Math.sin(a) * r0, 'ray').setOrigin(.5, 1).setRotation(a - Math.PI / 2).setScale(rnd(.12, .25), rnd(1.2, 2)).setTint(color).setAlpha(.45)); }
+      this.tweens.add({ targets: lines, alpha: 0, scale: 1.25, duration: 420, ease: 'Cubic.out', onComplete: () => lines.destroy() });
+      this.add.particles(0, 0, 'star', { speed: { min: 380, max: 900 }, lifespan: 900, scale: { start: 1.3, end: 0 }, rotate: { start: 0, end: 360 },
+        tint: COLORS, emitting: false }).setDepth(58).explode(26, x, y);
+      this.add.particles(0, 0, 'glint', { speed: { min: 120, max: 520 }, lifespan: { min: 500, max: 1100 }, gravityY: 300, scale: { start: .9, end: 0 },
+        tint: [0xffffff, 0xfff3b0, 0xffd23f], emitting: false }).setDepth(58).explode(40, x, y);
+      this.burst(x, y + 20, 60);
+    }
+    burst(x, y, n = 80, tint = COLORS) {
+      SFX.confetti();
+      const e = this.add.particles(0, 0, 'px', { speed: { min: 380, max: 900 }, angle: { min: 195, max: 345 }, gravityY: 900, lifespan: 2200,
+        rotate: { start: 0, end: 900 }, scaleX: { min: .8, max: 1.4 }, scaleY: { start: 1.2, end: -1.2, ease: FLUTTER }, tint, emitting: false }).setDepth(40);
+      e.explode(n, x, y);
+    }
+    rain(dur = 2500, freq = 10) {
+      SFX.confetti(); this.time.addEvent({ delay: 400, repeat: Math.floor(dur / 400) - 1, callback: () => SFX.confetti() });
+      const e = this.add.particles(0, -20, 'px', { x: { min: 0, max: W }, speedY: { min: 260, max: 460 }, speedX: { min: -90, max: 90 }, rotate: { start: 0, end: 720 },
+        scaleX: { min: .8, max: 1.4 }, scaleY: { start: 1.2, end: -1.2, ease: FLUTTER }, lifespan: 3200, tint: COLORS, frequency: freq, quantity: 3 }).setDepth(40);
+      this.time.delayedCall(dur, () => e.stop());
+    }
+    sparkle(x, y, r, dur = 2000) {
+      this.time.addEvent({ delay: 140, repeat: Math.floor(dur / 140), callback: () => SFX.sparkle() });
+      const e = this.add.particles(x, y, 'spark', { emitZone: { type: 'random', source: new Phaser.Geom.Circle(0, 0, r) }, lifespan: 700,
+        scale: { start: 1.4, end: 0 }, rotate: { start: 0, end: 120 }, tint: [0xffd23f, 0xffb100, 0xffffff, 0xff8fab], frequency: 28 }).setDepth(30);
+      this.time.delayedCall(dur, () => e.stop());
+    }
+    hearts(x, y) {
+      this.time.addEvent({ delay: 300, repeat: 5, callback: () => SFX.heart() });
+      this.add.particles(x, y, 'heart', { x: { min: -160, max: 160 }, speedY: { min: -220, max: -110 }, speedX: { min: -40, max: 40 }, lifespan: 2200,
+        scale: { start: 1.3, end: .5 }, alpha: { start: 1, end: 0 }, tint: [0xff6b9a, 0xff8fab, 0xff4d6d], frequency: 120 }).setDepth(30);
+    }
+    notes(x, y) {
+      this.time.addEvent({ delay: 240, repeat: 7, callback: () => SFX.note() });
+      this.add.particles(x, y, 'note', { x: { min: -170, max: 170 }, speedY: { min: -180, max: -90 }, speedX: { min: -50, max: 50 }, lifespan: 2200,
+        rotate: { min: -25, max: 25 }, scale: { start: 1.3, end: .7 }, alpha: { start: 1, end: 0 }, tint: COLORS, frequency: 170 }).setDepth(30);
+    }
+    stars(dur) {
+      this.time.addEvent({ delay: 120, repeat: Math.floor(dur / 120), callback: () => SFX.sparkle() });
+      const e = this.add.particles(0, -20, 'star', { x: { min: 0, max: W }, speedY: { min: 120, max: 260 }, lifespan: 5200, rotate: { start: 0, end: 360 },
+        scale: { min: .6, max: 1.4 }, tint: [0xffd23f, 0xffffff, 0xfff3b0], frequency: 60 }).setDepth(4);
+      this.time.delayedCall(dur, () => e.stop());
+    }
+    starfield() { for (let i = 0; i < 40; i++) { const d = this.add.image(rnd(0, W), rnd(0, H * .8), 'dot').setScale(rnd(.1, .3)).setAlpha(rnd(.3, .9)).setDepth(1);
+      this.tweens.add({ targets: d, alpha: .1, duration: rnd(400, 1200), yoyo: true, repeat: -1 }); } }
+    rings(x, y, color, count = 4, every = 350) {
+      this.time.delayedCall(every, () => SFX.chime());
+      this.time.addEvent({ delay: every, repeat: count - 1, startAt: every, callback: () => {
+        const r = this.add.image(x, y, 'ring').setTint(color).setScale(.3).setAlpha(.9).setDepth(3);
+        this.tweens.add({ targets: r, scale: 4.5, alpha: 0, duration: 1000, ease: 'Cubic.out', onComplete: () => r.destroy() }); } });
+    }
+    rays(x, y, color, alpha = .35) {
+      SFX.chime();
+      const c = this.add.container(x, y).setDepth(2).setScale(0);
+      for (let i = 0; i < 12; i++) c.add(this.add.image(0, 0, 'ray').setOrigin(.5, 1).setAngle(i * 30).setTint(color).setAlpha(alpha));
+      this.tweens.add({ targets: c, scale: 1.4, duration: 500, ease: 'Back.out' });
+      this.tweens.add({ targets: c, angle: 360, duration: 9000, repeat: -1 });
+    }
+    firework(x, y, color, small = false) {
+      const d = this.add.image(x, H + 10, 'dot').setTint(color).setScale(.5).setDepth(20); SFX.firework();
+      this.tweens.add({ targets: d, y, duration: 550, ease: 'Cubic.out', onComplete: () => { d.destroy();
+        const e = this.add.particles(0, 0, 'dot', { speed: { min: 140, max: small ? 280 : 400 }, lifespan: 1200, gravityY: 180, scale: { start: .7, end: 0 },
+          tint: [color, 0xffffff], blendMode: 'ADD', emitting: false }).setDepth(20);
+        e.explode(small ? 60 : 110, x, y);
+        this.add.particles(0, 0, 'glint', { speed: { min: 60, max: small ? 200 : 300 }, lifespan: 900, scale: { start: 1, end: 0 }, tint: 0xffffff, blendMode: 'ADD', emitting: false }).setDepth(21).explode(24, x, y); } });
+    }
+    fountain(x, y, dur) {
+      this.time.addEvent({ delay: 130, repeat: Math.floor(dur / 130), callback: () => SFX.coin() });
+      const e = this.add.particles(x, y, 'dot', { speed: { min: 380, max: 620 }, angle: { min: 245, max: 295 }, gravityY: 1000, lifespan: 1600,
+        scale: { start: .9, end: .4 }, tint: [0xffd23f, 0xffb100, 0xfff3b0], frequency: 25, quantity: 2 }).setDepth(30);
+      this.time.delayedCall(dur, () => e.stop());
+    }
+    banner(x, y, msg) {
+      SFX.whoosh();
+      const c = this.add.container(x, y).setDepth(13);
+      const r = this.add.rectangle(0, 0, 92, 330, 0xffffff).setOrigin(.5, 0).setStrokeStyle(5, 0xe03131);
+      const t = this.add.text(0, 165, msg, { fontFamily: F, fontSize: '68px', fontStyle: '900', color: '#2b2420', align: 'center', lineSpacing: 4 }).setOrigin(.5);
+      c.add([r, t]); c.setScale(1, 0);
+      this.tweens.add({ targets: c, scaleY: 1, duration: 500, ease: 'Bounce.out' });
+    }
+    claps(dur) {
+      SFX.applause(dur);
+      this.time.addEvent({ delay: 180, repeat: Math.floor(dur / 180), callback: () => {
+        const t = this.add.text(rnd(60, W - 60), rnd(330, 720), pick(['パチ', 'パチパチ', 'パチ！']), { fontFamily: F, fontSize: rnd(30, 46) + 'px', fontStyle: '900', color: '#ff922b', stroke: '#fff', strokeThickness: 8 })
+          .setOrigin(.5).setDepth(35).setAngle(rnd(-15, 15)).setScale(.4);
+        this.tweens.add({ targets: t, scale: 1, y: t.y - 40, alpha: { from: 1, to: 0 }, duration: 800, ease: 'Cubic.out', onComplete: () => t.destroy() }); } });
+    }
+    cover(key) { const b = this.add.image(W / 2, H / 2, key).setDepth(0); b.setScale(Math.max(W / b.width, H / b.height)); }
+    hop(x, y, sc) {
+      const im = this.add.image(x, y, 'hen_hop_01').setOrigin(.5, 1).setScale(sc).setDepth(10), off = [0, -80, -170, -10]; let f = 0;
+      this.time.addEvent({ delay: 130, loop: true, callback: () => { f = (f + 1) % 4; im.setTexture('hen_hop_0' + (f + 1)); im.y = y + off[f]; if (f === 1) SFX.boing(); } });
+    }
+  }
+
+  const game = new Phaser.Game({ type: Phaser.AUTO, width: W, height: H, parent: 'stage', backgroundColor: '#fff6e0', transparent: false,
+    scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH }, scene: [] });
+  game.scene.add('party', Party, false);
+
+  // ---- 画面の下のボタン ----
+  let cur = 0, autoTimer = null, favs = new Set();
+  try { favs = new Set(JSON.parse(localStorage.getItem('celebrate-favs') || '[]')); } catch (e) {}
+  const $ = id => document.getElementById(id);
+  const grid = $('grid');
+  E.forEach((e, i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = i + 1; b.title = e.name; b.onclick = () => { stopAuto(); play(i); }; grid.appendChild(b); });
+  function render() {
+    $('no').textContent = cur + 1; $('name').textContent = E[cur].name; $('desc').textContent = E[cur].desc;
+    $('fav').textContent = favs.has(cur + 1) ? '★ いいね' : '☆ いいね'; $('fav').classList.toggle('on', favs.has(cur + 1));
+    [...grid.children].forEach((b, i) => { b.classList.toggle('cur', i === cur); b.classList.toggle('star', favs.has(i + 1)); });
+    const list = [...favs].sort((a, b) => a - b);
+    $('favs').innerHTML = list.length ? '★をつけた番号：<b>' + list.join('、') + '</b>' : '★をつけた番号：まだなし';
+  }
+  function play(i) {
+    cur = (i + E.length) % E.length; render();
+    game.scene.start('party', { n: cur });   // 動いているときは、止めてから始め直す
+  }
+  function stopAuto() { if (autoTimer) { clearInterval(autoTimer); autoTimer = null; $('auto').textContent = '1番から順に全部再生'; } }
+  let started = 0;
+  $('prev').onclick = () => { stopAuto(); play(cur - 1); };
+  $('next').onclick = () => { stopAuto(); play(cur + 1); };
+  $('again').onclick = () => play(cur);
+  const sndLabel = () => { $('snd').textContent = SFX.on ? '音：あり（押すと消す）' : '音：なし（押すと鳴らす）'; }; sndLabel();
+  $('snd').onclick = () => { SFX.set(!SFX.on); sndLabel(); };
+  $('stage').onclick = () => play(cur);
+  $('fav').onclick = () => { favs.has(cur + 1) ? favs.delete(cur + 1) : favs.add(cur + 1); try { localStorage.setItem('celebrate-favs', JSON.stringify([...favs])); } catch (e) {} render(); };
+  $('auto').onclick = () => { if (autoTimer) return stopAuto(); play(0); started = performance.now(); $('auto').textContent = '止める';
+    autoTimer = setInterval(() => { const sc = game.scene.getScene('party'), shown = sc && sc.textAt != null && sc.time.now - sc.textAt > 2400;
+      if (!shown && performance.now() - started < 6000) return;
+      if (cur >= E.length - 1) return stopAuto(); play(cur + 1); started = performance.now(); }, 200); };
+  game.events.once('ready', () => { const h = parseInt(location.hash.slice(1), 10), go = () => play(h >= 1 && h <= E.length ? h - 1 : 0);
+    Promise.race([document.fonts.load('900 80px "M PLUS Rounded 1c"'), new Promise(r => setTimeout(r, 2500))]).then(go, go); });
+  window.__play = play; window.__game = game;   // 確かめる用
+})();
+</script>
+</body>
+</html>

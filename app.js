@@ -278,8 +278,12 @@ const SE_FILES = {
   correct: 'correct3',    // ○：クイズ正解3
   wrong: 'incorrect2',    // ×：クイズ不正解2
   finish: 'levelup1',     // 解き終わった：レベルアップ
+  // ○ の短い演出（celebrate.js）で鳴らす音（2026-11-30 AI が選び、ぐーぐるが「それでいい」）
+  fx_jajean: 'jajean1', fx_cracker: 'cracker1', fx_don: 'don-1', fx_taiko: 'drum-japanese1', fx_kira: 'kira1', fx_shine: 'shine4',
+  fx_coin: 'money1', fx_firework: 'fireworks1', fx_chick: 'chick-cry1', fx_boing: 'boyoyon1', fx_puyon: 'puyon1', fx_thunder: 'thunder1',
 };
-const SE_VOL = { tick: 0.5, pop: 0.6, big: 0.7, check: 0.7, correct: 0.8, wrong: 0.8, finish: 0.8 };
+const SE_VOL = { tick: 0.5, pop: 0.6, big: 0.7, check: 0.7, correct: 0.8, wrong: 0.8, finish: 0.8,
+  fx_jajean: 0.5, fx_cracker: 0.6, fx_don: 0.8, fx_taiko: 0.7, fx_kira: 0.35, fx_shine: 0.4, fx_coin: 0.45, fx_firework: 0.5, fx_chick: 0.45, fx_boing: 0.45, fx_puyon: 0.5, fx_thunder: 0.5 };
 const SE_CACHE = 'ankicard-se';
 const KEY_SE = 'ankicard.se'; // 音の名前 → sha（取っておいたものを探す）
 const SE_BUF = {};            // 音の名前 → { buf, off }（off：頭の無音を飛ばす秒数）
@@ -323,12 +327,20 @@ async function loadSE() {
   } catch { /* 音がなくても動く */ }
 }
 // 取ってきた音を鳴らす。なければ false
-function playSE(name) {
+// max（秒）を渡すと、そこで すっと小さくして止める（長い音を短い演出に合わせる）
+function playSE(name, max) {
   const ac = ctx(), b = SE_BUF[name]; if (!ac || !b) return false;
-  const s = ac.createBufferSource(), g = ac.createGain();
-  s.buffer = b.buf; g.gain.value = SE_VOL[name] ?? 0.7;
+  const s = ac.createBufferSource(), g = ac.createGain(), vol = SE_VOL[name] ?? 0.7;
+  s.buffer = b.buf; g.gain.value = vol;
   s.connect(g).connect(ac.destination); s.start(0, b.off);
-  return { s, g, len: b.buf.duration - b.off };
+  const len = b.buf.duration - b.off;
+  if (max && max < len) { const t = ac.currentTime; g.gain.setValueAtTime(vol, t + Math.max(0, max - 0.15)); g.gain.linearRampToValueAtTime(0.0001, t + max); s.stop(t + max + 0.02); }
+  return { s, g, len: Math.min(len, max || len) };
+}
+// ○ の短い演出の音。correct は効果音のファイルがないときの ○ の音
+function celebrateSound(name, max) {
+  if (name === 'correct') { SE.correct(); return true; }
+  return !!playSE(name, max);
 }
 const SE = {
   // さわったとき：ポコン
@@ -426,6 +438,15 @@ function clawd({ face = 'normal', sign = null, arms = 'down', cls = '' } = {}) {
 }
 
 // ---------- 演出 ----------
+// キャラはニワトリとヒヨコ（Gemini で描いた絵。2026-12-01 に Clawd から入れかえた。Clawd の絵の関数はアイコン用に残す）
+const JOY = ['hen_joy_01', 'hen_joy_02', 'hen_joy_03', 'hen_joy_04', 'hen_joy_05', 'chick_joy_01', 'chick_joy_02', 'chick_joy_03', 'chick_joy_04', 'chick_joy_05', 'chick_joy_06', 'chick_joy_07', 'chick_joy_08'];
+const SAD = ['sad_01', 'sad_02', 'sad_03', 'sad_04', 'sad_05', 'sad_06'];
+const pick = a => a[Math.floor(Math.random() * a.length)];
+// ○ の演出：短くド派手な演出（celebrate.js）が出せればそれ、だめなら今までの丸と紙ふぶき。出した長さ（ms）を返す
+function markO() {
+  if (typeof Celebrate !== 'undefined' && Celebrate.play()) return Celebrate.LEN;
+  SE.correct(); bigMark('o'); return 450;
+}
 function bigMark(kind) {
   const fx = document.createElement('div');
   fx.className = `fx fx-${kind}`;
@@ -437,10 +458,10 @@ function bigMark(kind) {
       bits += `<i style="--dx:${Math.cos(ang) * dist}px;--dy:${Math.sin(ang) * dist}px;--r:${Math.random() * 720 - 360}deg;background:${colors[i % colors.length]};animation-delay:${Math.random() * 0.08}s"></i>`;
     }
     fx.innerHTML = `<div class="burst">${bits}</div><svg class="mark" viewBox="0 0 200 200"><circle cx="100" cy="100" r="74"/></svg>`
-      + `<div class="pop">${clawd({ face: 'smile', sign: 'o' })}</div>`;
+      + `<div class="pop"><img class="chara" src="img/chara/${pick(JOY)}.webp" alt=""></div>`;
   } else {
     fx.innerHTML = `<svg class="mark" viewBox="0 0 200 200"><path d="M50 50 L150 150 M150 50 L50 150"/></svg>`
-      + `<div class="pop">${clawd({ face: 'xx', sign: 'x' })}</div>`;
+      + `<div class="pop"><img class="chara" src="img/chara/${pick(SAD)}.webp" alt=""></div>`;
   }
   document.body.appendChild(fx);
   setTimeout(() => fx.remove(), kind === 'o' ? 1000 : 800);
@@ -489,7 +510,7 @@ function viewHome() {
   const flagged = CARDS.filter(c => st[c.id].flag);
   const top = solved.slice(0, 3);
   render(`
-    <div class="greet">${clawd({ cls: 'mini' })}<div class="bubble">${esc(greeting(hot, fresh.length, doneToday))}</div></div>
+    <div class="greet"><img class="mini chara" src="img/chara/${pick(JOY)}.webp" alt=""><div class="bubble">${esc(greeting(hot, fresh.length, doneToday))}</div></div>
     <div class="counts">
       <div class="count"><b>${hot}</b><span>× あり（最近3日）</span></div>
       <div class="count"><b>${fresh.length}</b><span>まだ解いていない</span></div>
@@ -591,7 +612,7 @@ function viewSolve() {
   const S = SESSION;
   if (S.pos >= S.queue.length) {
     render(`<div class="panel done">
-      <div class="done-clawd"><div class="sparkle">${'<i></i>'.repeat(6)}</div>${clawd({ face: 'smile', arms: 'up', cls: 'hop' })}</div>
+      <div class="done-clawd"><div class="sparkle">${'<i></i>'.repeat(6)}</div><img class="chara hop" src="img/chara/duo_01.webp" alt=""></div>
       <p><b>「${esc(S.label)}」おわり</b></p>
       <p class="muted">${S.total}枚 ・ 1回目で ○ ${S.o}枚 ・ × のあと やり直し ${S.x}枚</p>
       <a class="btn primary" href="#home">ホームへ</a>
@@ -625,7 +646,7 @@ function viewSolve() {
     else {
       document.getElementById('bn').onclick = () => nextTyped();
       const bs = document.getElementById('bs');
-      if (bs) bs.onclick = () => { if (S.busy) return; S.self = true; SE.correct(); bigMark('o'); S.busy = true; setTimeout(() => { S.busy = false; nextTyped(); }, 450); };
+      if (bs) bs.onclick = () => { if (S.busy) return; S.self = true; const wait = markO(); S.busy = true; setTimeout(() => { S.busy = false; nextTyped(); }, wait); };
     }
     document.getElementById('quit').onclick = () => { SESSION = null; };
     return;
@@ -665,11 +686,12 @@ function advance() { const S = SESSION; S.pos++; beginCard(S); viewSolve(); }
 function answer(result) {
   const S = SESSION; if (!S || S.typing || !S.shown || S.busy) return;
   record(result);
-  if (result === 'o') { SE.correct(); bigMark('o'); }
+  let wait = 380;
+  if (result === 'o') wait = markO();
   else { SE.wrong(); bigMark('x'); document.getElementById('qcard')?.classList.add('shake'); }
-  // 演出を少し見せてから次へ
+  // 演出を見せてから次へ
   S.busy = true;
-  setTimeout(() => { S.busy = false; advance(); }, result === 'o' ? 450 : 380);
+  setTimeout(() => { S.busy = false; advance(); }, wait);
 }
 
 // ----- 打ち込み型（タイピングゲーム型） -----
@@ -737,7 +759,7 @@ function finishTyped(ok) {
   const S = SESSION, c = byId(S.queue[S.pos].id), G = S.game;
   S.sec = elapsedSec(S);
   S.graded = { ok, got: c.items.map((_, j) => (G.found[j] ? 0 : -1)) };
-  if (ok) { SE.correct(); bigMark('o'); }
+  if (ok) markO();
   else { SE.wrong(); bigMark('x'); }
   viewSolve();
   if (!ok) document.getElementById('qcard')?.classList.add('shake');
@@ -931,6 +953,7 @@ window.addEventListener('hashchange', route);
 
 (async () => {
   if (TODAY_OVERRIDE) document.getElementById('banner').innerHTML = `<div class="banner">試しの日付：${esc(today())}（?today= を外すと今日に戻る）</div>`;
+  if (typeof Celebrate !== 'undefined') Celebrate.init(celebrateSound); // ○ の短い演出（絵を先に読んでおく）
   await loadCards();
   route();
   showSync();

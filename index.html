@@ -163,6 +163,13 @@ ul.topics li a { display: flex; align-items: center; gap: 8px; color: var(--text
 /* Clawd */
 .fx .pop { position: fixed; left: 50%; bottom: 0; width: min(46vw, 230px, 30vh); translate: -50% 0; }
 .fx .pop .clawd { display: block; width: 100%; height: auto; }
+.fx .pop .chara { display: block; width: 100%; height: auto; }
+.fx-x .pop .chara { animation: wobble .35s .15s ease-in-out 2; transform-origin: 50% 100%; }
+/* ○ の短い演出（celebrate.js、Phaser）を重ねる層 */
+#celebrate { position: fixed; inset: 0; z-index: 55; pointer-events: none; }
+#celebrate canvas { pointer-events: none; }
+.greet .mini.chara { width: 60px; }
+.done-clawd .chara { display: block; width: 100%; height: auto; }
 .fx-o .pop { animation: clawd-up .9s cubic-bezier(.2,.9,.3,1.2) both; }
 .fx-x .pop { animation: clawd-up-x .75s ease-out both; }
 .fx-x .pop .clawd { animation: wobble .35s .15s ease-in-out 2; transform-origin: 50% 100%; }
@@ -176,7 +183,7 @@ ul.topics li a { display: flex; align-items: center; gap: 8px; color: var(--text
 @keyframes bob { 50% { transform: translateY(-3px); } }
 .bubble { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 6px 12px; font-size: 14px; }
 .bubble::before { content: ""; position: absolute; left: -7px; top: 50%; width: 12px; height: 12px; background: var(--panel); border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); transform: translateY(-50%) rotate(45deg); }
-.done-clawd { position: relative; width: 170px; margin: 0 auto 6px; }
+.done-clawd { position: relative; width: 220px; margin: 0 auto 6px; }
 .done-clawd .clawd { display: block; width: 100%; height: auto; }
 .done-clawd .hop { animation: hop .7s ease-in-out infinite; }
 @keyframes hop { 50% { transform: translateY(-10px); } }
@@ -236,6 +243,8 @@ body.kb-on main { padding-bottom: 300px; }
 <main id="view"></main>
 <script src="stats.js"></script>
 <script src="typing.js"></script>
+<script src="lib/phaser.min.js"></script>
+<script src="celebrate.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>短いお祝い演出の試作</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@800;900&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#fdf8ee; --ink:#2b2420; --sub:#7a6f63; --acc:#ff7a45; --line:#e7dccb; --panel:#ffffff; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#17140f; --ink:#f3ede4; --sub:#b4a998; --line:#3a332a; --panel:#221e18; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:system-ui,-apple-system,"Hiragino Sans","Yu Gothic UI",sans-serif; -webkit-tap-highlight-color:transparent; }
+  .wrap { max-width:420px; margin:0 auto; padding:12px 16px 40px; }
+  h1 { font-size:18px; margin:4px 0 2px; }
+  .lead { color:var(--sub); font-size:13px; margin:0 0 10px; line-height:1.6; }
+  /* アプリの画面のまね：カードと ○ × のボタン。演出はこの上に透明に重ねる */
+  .phone { position:relative; width:100%; aspect-ratio:9/16; overflow:hidden; border-radius:16px; background:#fbf6ec; box-shadow:0 4px 18px rgba(0,0,0,.12); color:#2b2420; }
+  .phone .bar { padding:12px 16px; font-size:13px; color:#7a6f63; display:flex; justify-content:space-between; }
+  .phone .card { margin:6px 16px; background:#fff; border-radius:14px; padding:22px 18px; min-height:46%; box-shadow:0 2px 8px rgba(0,0,0,.08); font-size:17px; line-height:1.8; transition:transform .25s, opacity .25s; }
+  .phone .card.out { transform:translateX(-40px); opacity:0; }
+  .phone .card .q { font-size:13px; color:#7a6f63; margin-bottom:8px; }
+  .phone .btns { position:absolute; left:16px; right:16px; bottom:18px; display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .phone .btns button { padding:16px 0; border-radius:14px; border:0; font:inherit; font-size:26px; font-weight:900; cursor:pointer; color:#fff; }
+  .phone .btns .o { background:#e8590c; } .phone .btns .x { background:#495057; }
+  .phone #fx { position:absolute; inset:0; pointer-events:none; z-index:5; }
+  .phone #fx canvas { display:block; width:100% !important; height:100% !important; }
+  .now { display:flex; align-items:center; gap:10px; margin:12px 0 4px; }
+  .now .no { font-size:28px; font-weight:900; color:var(--acc); min-width:2.2em; }
+  .now .name { font-weight:800; font-size:17px; flex:1; }
+  .fav { border:1px solid var(--line); background:var(--panel); color:var(--ink); border-radius:999px; padding:6px 12px; font:inherit; font-size:14px; cursor:pointer; }
+  .fav.on { background:#ffe08a; border-color:#e8b92e; color:#5a3d00; }
+  .desc { color:var(--sub); font-size:13px; line-height:1.6; min-height:3.2em; margin:0 0 8px; }
+  .opt { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .opt button { padding:11px 6px; border-radius:12px; font:inherit; font-weight:800; font-size:14px; cursor:pointer; background:var(--panel); color:var(--ink); border:1px solid var(--line); }
+  .opt button.on { background:var(--acc); color:#fff; border-color:var(--acc); }
+  .grid { display:grid; grid-template-columns:repeat(6,1fr); gap:6px; margin-top:14px; }
+  .grid button { aspect-ratio:1; border-radius:10px; border:1px solid var(--line); background:var(--panel); color:var(--ink); font:inherit; font-weight:800; font-size:15px; cursor:pointer; position:relative; }
+  .grid button.cur { outline:3px solid var(--acc); outline-offset:1px; }
+  .grid button.star::after { content:"★"; position:absolute; top:1px; right:3px; font-size:10px; color:#e8a400; }
+  .favs { margin-top:12px; font-size:13px; color:var(--sub); line-height:1.6; }
+  .favs b { color:var(--ink); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>短いお祝い演出の試作（○ のたびに出す）</h1>
+  <p class="lead">アプリで ○ を押したときのまね。1回0.9秒くらいで、終わると次のカードへ進む。「○」を連打してテンポを見てね。番号を押すとその演出だけ、「おまかせ」にするとランダム。</p>
+  <div class="phone" id="phone">
+    <div class="bar"><span>民法（試し）</span><span id="count">1 / 20</span></div>
+    <div class="card" id="card"><div class="q">問題</div><div id="qtext"></div></div>
+    <div class="btns"><button type="button" class="x" id="bx">×</button><button type="button" class="o" id="bo">○</button></div>
+    <div id="fx"></div>
+  </div>
+  <div class="now"><span class="no" id="no">1</span><span class="name" id="name"></span><button class="fav" id="fav" type="button">☆ いいね</button></div>
+  <p class="desc" id="desc"></p>
+  <div class="opt">
+    <button type="button" id="mode">おまかせ（ランダム）</button>
+    <button type="button" id="snd"></button>
+  </div>
+  <div class="grid" id="grid"></div>
+  <p class="favs" id="favs"></p>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
+<script>
+(() => {
+  const W = 540, H = 960, CY = 650;          // 画面の大きさと、キャラの足もと
+  const LEN = 900;                            // 1回の長さ（ms）。このあと次のカードへ
+  const F = '"M PLUS Rounded 1c",system-ui,-apple-system,"Hiragino Sans",sans-serif';
+  const INK = '#4a2412';
+  const COLORS = [0xff6b6b, 0xffd23f, 0x4dabf7, 0x69db7c, 0xf783ac, 0xff922b, 0x9775fa];
+  const IMG = 'img/celebrate/';
+  const HENS = ['hen_joy_01', 'hen_joy_02', 'hen_joy_03', 'hen_joy_04', 'hen_joy_05'];
+  const CHICKS = ['chick_joy_01', 'chick_joy_02', 'chick_joy_03', 'chick_joy_04', 'chick_joy_05', 'chick_joy_06', 'chick_joy_07', 'chick_joy_08'];
+  const CHARS = [...HENS, ...CHICKS, ...CHICKS.slice(0, 3), 'duo_01'];   // ヒヨコを少し多めに
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  const FLUTTER = t => (1 - Math.cos(t * Math.PI * 16)) / 2;
+  // 短いひと言（法律・合格の言葉は使わない）。全部出るまで重ならない
+  const WORDS = ['ナイス！', 'すごい！', '天才！', 'さすが！', 'おみごと！', 'その調子！', 'やるね！', 'ピヨ！', 'コケッ！', 'ばっちり！', 'キレてる！', '冴えてる！', 'いいね！', '完璧！', 'お見事！', 'ブラボー！'];
+  let deck = [];
+  const word = () => { if (!deck.length) deck = Phaser.Utils.Array.Shuffle([...WORDS]); return deck.pop(); };
+
+  // ---- 効果音：効果音ラボの音（非公開の data/se/）。読めないときは作った音 ----
+  const SFX = (() => {
+    let ac = null, master = null, on = true;
+    try { on = localStorage.getItem('celebrate-sound') !== '0'; } catch (e) {}
+    const ctx = () => { if (!on) return null; try {
+      if (!ac) { ac = new (window.AudioContext || window.webkitAudioContext)(); master = ac.createGain(); master.gain.value = .55; master.connect(ac.destination); }
+      if (ac.state === 'suspended') ac.resume(); return ac; } catch (e) { return null; } };
+    const tone = (c, { at = 0, f, f2 = f, len = .15, type = 'sine', vol = .2 }) => {
+      const o = c.createOscillator(), g = c.createGain(), t0 = c.currentTime + at; o.type = type;
+      o.frequency.setValueAtTime(f, t0); if (f2 !== f) o.frequency.exponentialRampToValueAtTime(f2, t0 + len * .85);
+      g.gain.setValueAtTime(.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + .006); g.gain.exponentialRampToValueAtTime(.0001, t0 + len);
+      o.connect(g).connect(master); o.start(t0); o.stop(t0 + len + .05); };
+    // [ファイル名, 音量, 長さの上限（秒）]。短い演出なので、長い音は 1 秒前後で切る
+    const FILES = { jajean: ['jajean1', .5, 1.1], trumpet: ['trumpet1', .45, 1.1], cracker: ['cracker1', .6, .9], don: ['don-1', .8, 1.0], taiko: ['drum-japanese1', .7, .8],
+      kira: ['kira1', .35, .8], shine: ['shine4', .4, 1.0], coin: ['money1', .45, .9], firework: ['fireworks1', .5, 1.2], chick: ['chick-cry1', .45, .7], crow: ['chicken-cry1', .5, 1.2],
+      boing: ['boyoyon1', .45, .8], puyon: ['puyon1', .5, .5], thunder: ['thunder1', .5, 1.0], cheer: ['people-stadium-cheer1', .35, 1.1], clap: ['clapping-hands1', .45, 1.0] };
+    const BUF = {}; window.__sfxBuf = BUF;
+    (async () => { try {
+      const dc = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 1, 44100);
+      await Promise.all(Object.values(FILES).map(async ([f]) => { try {
+        const r = await fetch('../../data/se/' + f + '.mp3'); if (!r.ok) return;
+        const ab = await r.arrayBuffer(); const buf = await new Promise((ok, ng) => dc.decodeAudioData(ab, ok, ng));
+        const ch = buf.getChannelData(0); let i = 0; while (i < ch.length && Math.abs(ch[i]) < .01) i++;
+        BUF[f] = { buf, off: i < ch.length ? Math.max(0, i / buf.sampleRate - .003) : 0 };
+      } catch (e) {} }));
+    } catch (e) {} })();
+    const FALLBACK = {
+      jajean: c => [[523, 0], [659, .07], [784, .14], [1047, .22]].forEach(([f, at]) => { tone(c, { f, at, len: at > .2 ? .5 : .1, type: 'square', vol: .07 }); tone(c, { f: f / 2, at, len: .3, type: 'triangle', vol: .12 }); }),
+      cracker: c => tone(c, { f: 1300, f2: 300, len: .12, type: 'square', vol: .1 }),
+      don: c => tone(c, { f: 95, f2: 28, len: .9, vol: .8 }), taiko: c => tone(c, { f: 150, f2: 55, len: .38, vol: .55 }),
+      kira: c => [1319, 1661, 1976, 2637].forEach((f, i) => tone(c, { f, at: i * .05, len: .3, vol: .08 })),
+      coin: c => { tone(c, { f: 988, len: .07, type: 'square', vol: .06 }); tone(c, { f: 1319, at: .07, len: .3, type: 'square', vol: .06 }); },
+      chick: c => { tone(c, { f: 2300, f2: 3100, len: .06, vol: .1 }); tone(c, { at: .09, f: 2400, f2: 3300, len: .07, vol: .1 }); },
+      boing: c => tone(c, { f: 220, f2: 620, len: .22, type: 'triangle', vol: .16 }), puyon: c => tone(c, { f: 420, f2: 1100, len: .09, vol: .22 }),
+    };
+    const play = name => { const c = ctx(); if (!c) return; const F = FILES[name], b = F && BUF[F[0]];
+      if (b) { const src = c.createBufferSource(), g = c.createGain(), t0 = c.currentTime, len = Math.min(F[2], b.buf.duration - b.off);
+        src.buffer = b.buf; g.gain.setValueAtTime(F[1], t0); g.gain.setValueAtTime(F[1], t0 + Math.max(0, len - .15)); g.gain.linearRampToValueAtTime(.0001, t0 + len);
+        src.connect(g).connect(master); src.start(t0, b.off); src.stop(t0 + len + .02); }
+      else (FALLBACK[name] || FALLBACK.jajean)(c); };
+    return { play, get on() { return on; }, set(v) { on = v; try { localStorage.setItem('celebrate-sound', v ? '1' : '0'); } catch (e) {} if (v) ctx(); } };
+  })();
+  const S = n => SFX.play(n);
+
+  // ---- 短い演出（どれも 0.9 秒で終わる） ----
+  const E = [
+    { name: '下からドーン', desc: '画面が光って、キャラが下から飛び出す。紙ふぶきが両はしからはじける', run(s) {
+      s.flash(); S('jajean'); const c = s.char(); s.rise(c, 260); s.time.delayedCall(180, () => { s.burst(60, 760, 50, -60); s.burst(W - 60, 760, 50, 60); }); s.word(165, 120); } },
+    { name: '集中線ズーム', desc: 'まんがの集中線の真ん中に、キャラがぐっと大きく飛び込んでくる', run(s) {
+      S('don'); s.lines(CY - 160); const c = s.char(); c.setScale(c.k * 2.6).setAlpha(0);
+      s.tweens.add({ targets: c, scale: c.k, alpha: 1, duration: 200, ease: 'Cubic.in', onComplete: () => { s.cameras.main.shake(150, .015); s.stars(W / 2, CY - 160); } }); s.word(165, 200); } },
+    { name: '横からシュッ', desc: '左からキャラがすべりこんで、ピタッと止まる。風の線つき', run(s) {
+      S('puyon'); const c = s.char(); const x0 = c.x; c.x = -250; c.setAngle(-15);
+      for (let i = 0; i < 8; i++) { const l = s.add.rectangle(-100, rnd(CY - 380, CY - 20), rnd(120, 260), 8, 0xffffff, .9).setDepth(9); s.tweens.add({ targets: l, x: W + 200, duration: 260, delay: i * 18, onComplete: () => l.destroy() }); }
+      s.tweens.add({ targets: c, x: x0, angle: 6, duration: 220, ease: 'Cubic.out', onComplete: () => { s.tweens.add({ targets: c, angle: 0, duration: 200, ease: 'Back.out' }); S('taiko'); s.burst(x0, CY - 120, 40); } }); s.word(165, 220); } },
+    { name: 'クラッカー', desc: '左右からクラッカーがパーン、まん中にキャラ', run(s) {
+      S('cracker'); const c = s.char(); s.rise(c, 0); [[0, -1], [W, 1]].forEach(([x, d]) => s.add.particles(0, 0, 'px', { speed: { min: 400, max: 900 }, angle: d < 0 ? { min: 290, max: 340 } : { min: 200, max: 250 },
+        gravityY: 900, lifespan: 1400, rotate: { start: 0, end: 720 }, scaleY: { start: 1.2, end: -1.2, ease: FLUTTER }, tint: COLORS, emitting: false }).setDepth(40).explode(60, x, 820)); s.word(165, 120); } },
+    { name: '花火いっぱつ', desc: 'キャラの後ろで、大きな花火がひとつドン', run(s) {
+      S('firework'); s.dim(.35); const c = s.char(); s.rise(c, 120);
+      s.time.delayedCall(80, () => { s.add.particles(0, 0, 'dot', { speed: { min: 200, max: 520 }, lifespan: 900, gravityY: 200, scale: { start: .8, end: 0 }, tint: [pick(COLORS), 0xffffff], blendMode: 'ADD', emitting: false }).setDepth(3).explode(140, W / 2, CY - 300); }); s.word(165, 160, '#ffd23f'); } },
+    { name: '花丸スタンプ', desc: '大きな花丸がドン！ はしからヒヨコがのぞく', run(s) {
+      const h = s.add.image(W / 2, 380, 'item_02').setScale(3.4).setAlpha(0).setDepth(10).setAngle(-12);
+      s.tweens.add({ targets: h, scale: 1.25, alpha: 1, angle: -4, duration: 180, ease: 'Cubic.in', onComplete: () => { S('taiko'); s.cameras.main.shake(140, .014); s.ring(W / 2, 380, 0xff6b6b); s.burst(W / 2, 380, 40); } });
+      const c = s.add.image(W + 40, H - 150, pick(CHICKS)).setOrigin(.5, 1).setDepth(11); c.setScale(230 / c.height).setAngle(-20);
+      s.tweens.add({ targets: c, x: W - 110, duration: 260, delay: 220, ease: 'Back.out' }); s.time.delayedCall(260, () => S('chick')); s.word(150, 260, '#e03131'); } },
+    { name: '回転ジャンプ', desc: 'ヒヨコが高く跳んで、くるっと1回転して着地', run(s) {
+      S('boing'); const c = s.char(pick(CHICKS)); c.setOrigin(.5, .5); c.y = CY - c.displayHeight / 2; const y0 = c.y;
+      s.tweens.chain({ targets: c, tweens: [{ y: y0 - 260, angle: 180, duration: 260, ease: 'Quad.out' }, { y: y0, angle: 360, duration: 260, ease: 'Quad.in', onComplete: () => { c.setAngle(0); S('taiko'); s.cameras.main.shake(90, .01); s.burst(W / 2, CY, 50); } }] }); s.word(165, 420); } },
+    { name: 'ヒヨコ3連ぽん', desc: 'ヒヨコが3羽、ぽん・ぽん・ぽんと出る', run(s) {
+      [[W * .22, 0], [W * .5, 1], [W * .78, 2]].forEach(([x, i]) => { const c = s.add.image(x, CY + 40, pick(CHICKS)).setOrigin(.5, 1).setScale(0).setDepth(10 + i);
+        s.tweens.add({ targets: c, scale: 230 / c.height, duration: 220, delay: i * 110, ease: 'Back.out' }); s.time.delayedCall(i * 110, () => { S('puyon'); s.burst(x, CY - 100, 18); }); });
+      s.time.delayedCall(330, () => S('chick')); s.word(165, 360); } },
+    { name: '後光', desc: 'キャラの後ろから金色の光がさして、キラキラ', run(s) {
+      S('shine'); s.rays(W / 2, CY - 170); const c = s.char(); s.rise(c, 0); s.sparkle(W / 2, CY - 170, 200); s.word(165, 150, '#ff8a00'); } },
+    { name: 'ハートどっさり', desc: 'ヒヨコのまわりにハートがいっぱいはじける', run(s) {
+      S('kira'); const c = s.char(pick(CHICKS)); s.rise(c, 0);
+      s.add.particles(0, 0, 'heart', { speed: { min: 260, max: 620 }, lifespan: 900, scale: { start: 1.4, end: .4 }, alpha: { start: 1, end: 0 }, tint: [0xff6b9a, 0xff8fab, 0xff4d6d], emitting: false }).setDepth(30).explode(30, W / 2, CY - 160);
+      s.word(165, 160, '#ff4d6d'); } },
+    { name: '雷ドン', desc: '画面が暗くなって、雷がピカッ。キャラがドン', run(s) {
+      S('thunder'); s.dim(.6); s.cameras.main.flash(120, 255, 255, 230); s.bolt();
+      const c = s.char(); c.setScale(c.k * 1.4); s.tweens.add({ targets: c, scale: c.k, duration: 160, ease: 'Cubic.in', onComplete: () => { S('don'); s.cameras.main.shake(180, .02); s.ring(W / 2, CY - 160, 0xffd23f); } }); s.word(165, 200, '#ffd23f'); } },
+    { name: '金貨ザクザク', desc: '金貨がふき上がって、キャラがドヤ', run(s) {
+      S('coin'); const c = s.char(); s.rise(c, 0);
+      s.add.particles(W / 2, CY, 'dot', { speed: { min: 520, max: 900 }, angle: { min: 240, max: 300 }, gravityY: 1500, lifespan: 1000, scale: { start: 1, end: .5 }, tint: [0xffd23f, 0xffb100, 0xfff3b0], emitting: false }).setDepth(30).explode(60, W / 2, CY - 20);
+      s.word(165, 150, '#ff8a00'); } },
+  ];
+
+  class Fx extends Phaser.Scene {
+    constructor() { super('fx'); }
+    init(d) { this.n = d.n; }
+    preload() { for (const k of [...HENS, ...CHICKS, 'duo_01', 'item_02']) if (!this.textures.exists(k)) this.load.image(k, IMG + k + '.png'); }
+    create() {
+      this.tex(); E[this.n].run(this);
+      // 最後にさっと消える
+      this.time.delayedCall(LEN - 160, () => { this.tweens.add({ targets: this.children.list, alpha: 0, duration: 160 }); });
+      this.time.delayedCall(LEN, () => { this.scene.stop(); onEnd(); });
+    }
+    tex() {
+      if (this.textures.exists('px')) return; const g = this.make.graphics({ x: 0, y: 0, add: false });
+      g.fillStyle(0xffffff); g.fillRect(0, 0, 14, 9); g.generateTexture('px', 14, 9); g.clear();
+      g.fillStyle(0xffffff); g.fillCircle(8, 8, 8); g.generateTexture('dot', 16, 16); g.clear();
+      g.fillStyle(0xffffff); g.fillPoints([{ x: 16, y: 0 }, { x: 20, y: 12 }, { x: 32, y: 16 }, { x: 20, y: 20 }, { x: 16, y: 32 }, { x: 12, y: 20 }, { x: 0, y: 16 }, { x: 12, y: 12 }], true); g.generateTexture('spark', 32, 32); g.clear();
+      const st = []; for (let i = 0; i < 10; i++) { const r = i % 2 ? 7 : 16, a = -Math.PI / 2 + i * Math.PI / 5; st.push({ x: 16 + r * Math.cos(a), y: 16 + r * Math.sin(a) }); }
+      g.fillStyle(0xffffff); g.fillPoints(st, true); g.generateTexture('star', 32, 32); g.clear();
+      g.fillStyle(0xffffff); g.fillCircle(10, 11, 10); g.fillCircle(26, 11, 10); g.fillTriangle(1, 15, 35, 15, 18, 35); g.generateTexture('heart', 36, 36); g.clear();
+      g.lineStyle(8, 0xffffff); g.strokeCircle(64, 64, 58); g.generateTexture('ring', 128, 128); g.clear();
+      g.fillStyle(0xffffff); g.fillTriangle(0, 0, 46, 0, 23, 340); g.generateTexture('ray', 46, 340); g.destroy();
+    }
+    // キャラを1羽（高さ 360px くらい）
+    char(key = pick(CHARS)) { const c = this.add.image(W / 2, CY, key).setOrigin(.5, 1).setDepth(10); c.k = (key === 'duo_01' ? 400 : 360) / c.height; c.setScale(c.k); return c; }
+    rise(c, from) { const y = c.y; c.y = H + c.displayHeight + from; c.setScale(c.k * .8);
+      this.tweens.add({ targets: c, y, scale: c.k, duration: 260, ease: 'Back.out' }); this.tweens.add({ targets: c, y: y - 18, duration: 160, yoyo: true, repeat: 1, delay: 300, ease: 'Sine.out' }); }
+    flash() { const r = this.add.rectangle(W / 2, H / 2, W, H, 0xffffff, .9).setDepth(1); this.tweens.add({ targets: r, alpha: 0, duration: 260 }); }
+    dim(a) { const r = this.add.rectangle(W / 2, H / 2, W, H, 0x1b1d3a, 0).setDepth(0); this.tweens.add({ targets: r, fillAlpha: a, duration: 80 }); }
+    word(y, delay, color = '#ff4d6d') {
+      const msg = word(), size = 96;
+      const back = this.add.text(W / 2, y, msg, { fontFamily: F, fontSize: size + 'px', fontStyle: '900', color: '#fff', stroke: '#fff', strokeThickness: 34 }).setOrigin(.5).setDepth(59);
+      const t = this.add.text(W / 2, y, msg, { fontFamily: F, fontSize: size + 'px', fontStyle: '900', color, stroke: INK, strokeThickness: 14 }).setOrigin(.5).setDepth(60);
+      const k = Math.min(1, (W - 40) / back.width); [back, t].forEach(o => o.setScale(k * 2.2).setAlpha(0).setAngle(-8));
+      this.tweens.add({ targets: [back, t], scale: k, alpha: 1, angle: -4, duration: 170, delay, ease: 'Back.out' });
+      this.time.delayedCall(delay + 120, () => { this.cameras.main.shake(90, .008); });
+    }
+    burst(x, y, n, dir = 0) { this.add.particles(0, 0, 'px', { speed: { min: 380, max: 900 }, angle: { min: 225 + dir, max: 315 + dir }, gravityY: 900, lifespan: 1400,
+      rotate: { start: 0, end: 900 }, scaleX: { min: .8, max: 1.4 }, scaleY: { start: 1.2, end: -1.2, ease: FLUTTER }, tint: COLORS, emitting: false }).setDepth(40).explode(n, x, y); }
+    ring(x, y, color) { [0, 70].forEach(d => { const r = this.add.image(x, y, 'ring').setTint(d ? 0xffffff : color).setScale(.2).setDepth(55);
+      this.tweens.add({ targets: r, scale: 5, alpha: 0, duration: 420, delay: d, ease: 'Cubic.out' }); }); }
+    stars(x, y) { this.add.particles(0, 0, 'star', { speed: { min: 380, max: 900 }, lifespan: 700, scale: { start: 1.3, end: 0 }, rotate: { start: 0, end: 360 }, tint: COLORS, emitting: false }).setDepth(58).explode(24, x, y); this.ring(x, y, 0xffd23f); }
+    lines(y) { const c = this.add.container(W / 2, y).setDepth(4); for (let i = 0; i < 36; i++) { const a = i / 36 * Math.PI * 2, r0 = rnd(220, 300);
+      c.add(this.add.image(Math.cos(a) * r0, Math.sin(a) * r0, 'ray').setOrigin(.5, 1).setRotation(a - Math.PI / 2).setScale(rnd(.1, .25), rnd(2, 3)).setTint(0x2b2420).setAlpha(.55)); }
+      c.setScale(1.4); this.tweens.add({ targets: c, scale: 1, duration: 200, ease: 'Cubic.out' }); }
+    rays(x, y) { const c = this.add.container(x, y).setDepth(2).setScale(0); for (let i = 0; i < 12; i++) c.add(this.add.image(0, 0, 'ray').setOrigin(.5, 1).setAngle(i * 30).setTint(0xffd23f).setAlpha(.5));
+      this.tweens.add({ targets: c, scale: 1.6, duration: 260, ease: 'Back.out' }); this.tweens.add({ targets: c, angle: 40, duration: LEN }); }
+    sparkle(x, y, r) { this.add.particles(x, y, 'spark', { emitZone: { type: 'random', source: new Phaser.Geom.Circle(0, 0, r) }, lifespan: 450, scale: { start: 1.5, end: 0 }, rotate: { start: 0, end: 120 },
+      tint: [0xffd23f, 0xffffff, 0xffb100], frequency: 20 }).setDepth(30); }
+    bolt() { const g = this.add.graphics().setDepth(2); g.fillStyle(0xffe066); g.fillPoints([{ x: 330, y: 0 }, { x: 250, y: 220 }, { x: 310, y: 220 }, { x: 220, y: 460 }, { x: 380, y: 180 }, { x: 315, y: 180 }, { x: 400, y: 0 }], true);
+      this.tweens.add({ targets: g, alpha: { from: 1, to: .2 }, duration: 60, yoyo: true, repeat: 3 }); }
+  }
+
+  const game = new Phaser.Game({ type: Phaser.AUTO, width: W, height: H, parent: 'fx', transparent: true,
+    scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH }, scene: [] });
+  game.scene.add('fx', Fx, false);
+
+  // ---- アプリのまね ----
+  const Q = ['未成年者が法定代理人の同意を得ないでした法律行為は、取り消すことができる。', '意思表示は、表意者が通知を発した後に死亡したときでも、そのためにその効力を妨げられない。',
+    '時効の利益は、あらかじめ放棄することができない。', '占有者がその占有物について行使する権利は、適法に有するものと推定する。'];
+  const $ = id => document.getElementById(id);
+  let n = 1, cur = 0, random = true, busy = false, favs = new Set();
+  try { favs = new Set(JSON.parse(localStorage.getItem('flash-favs') || '[]')); } catch (e) {}
+  const showCard = () => { $('qtext').textContent = Q[(n - 1) % Q.length]; $('count').textContent = n + ' / 20'; };
+  function onEnd() { const c = $('card'); c.classList.add('out'); setTimeout(() => { n = n % 20 + 1; showCard(); c.classList.remove('out'); busy = false; }, 120); }
+  function play(i) { if (busy) return; busy = true; cur = i; render(); game.scene.start('fx', { n: i }); }
+  $('bo').onclick = () => play(random ? Math.floor(Math.random() * E.length) : cur);
+  $('bx').onclick = () => { if (busy) return; busy = true; $('card').animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-10px)' }, { transform: 'translateX(10px)' }, { transform: 'translateX(0)' }], 250); setTimeout(onEnd, 400); };
+  const grid = $('grid');
+  E.forEach((e, i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = i + 1; b.title = e.name; b.onclick = () => { random = false; modeLabel(); play(i); }; grid.appendChild(b); });
+  function render() {
+    $('no').textContent = cur + 1; $('name').textContent = E[cur].name; $('desc').textContent = E[cur].desc;
+    $('fav').textContent = favs.has(cur + 1) ? '★ いいね' : '☆ いいね'; $('fav').classList.toggle('on', favs.has(cur + 1));
+    [...grid.children].forEach((b, i) => { b.classList.toggle('cur', i === cur); b.classList.toggle('star', favs.has(i + 1)); });
+    const list = [...favs].sort((a, b) => a - b); $('favs').innerHTML = '★をつけた番号：' + (list.length ? '<b>' + list.join('、') + '</b>' : 'まだなし');
+  }
+  const modeLabel = () => { $('mode').textContent = random ? 'おまかせ（ランダム）' : `${cur + 1}番だけ（押すとおまかせ）`; $('mode').classList.toggle('on', random); };
+  $('mode').onclick = () => { random = !random; modeLabel(); };
+  const sndLabel = () => { $('snd').textContent = SFX.on ? '音：あり' : '音：なし'; }; sndLabel();
+  $('snd').onclick = () => { SFX.set(!SFX.on); sndLabel(); };
+  $('fav').onclick = () => { favs.has(cur + 1) ? favs.delete(cur + 1) : favs.add(cur + 1); try { localStorage.setItem('flash-favs', JSON.stringify([...favs])); } catch (e) {} render(); };
+  showCard(); render(); modeLabel();
+  window.__play = play; window.__game = game; window.__E = E;
+})();
+</script>
+</body>
+</html>
