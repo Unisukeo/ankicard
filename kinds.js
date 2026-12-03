@@ -12,6 +12,7 @@
 //     段1を間違えても段2に進む。両方 ○ のときだけカードが ○（2026-12-03 ぐーぐる）
 //   グループ分け { type:'グループ分け', question, boxes:['…', …], items:[{ text, box:0, basis? }, …] }
 //     札を1枚ずつ出し、箱を押して分ける。全部合っていれば ○
+//   どの形でも shushi:{ text, src? } を書くと、答えのあとに条文の趣旨を出す（src は出典。なければ AI のまとめ）
 
 const KIND_TYPES = ['穴埋め', '2段', 'グループ分け'];
 const isKind = c => !!c && KIND_TYPES.includes(c.type);
@@ -116,7 +117,7 @@ function kindHTML(S, c) {
   }
   if (K.done) {
     inner += `<div class="judge ${K.done.ok ? 'o' : 'x'}">${K.done.ok ? '○' : '×'}${S.sec != null ? `<span class="muted" style="font-weight:400;font-size:13px;margin-left:8px">${S.sec}秒</span>` : ''}</div>`
-      + (c.memo ? `<div class="memo">${esc(c.memo)}</div>` : '') + hanreiNote(c);
+      + shushiHTML(c) + (c.memo ? `<div class="memo">${esc(c.memo)}</div>` : '') + hanreiNote(c);
     bar = `<div class="answer-bar"><button class="next" id="bn">次へ</button></div>`;
   }
   return [inner, bar];
@@ -203,8 +204,18 @@ function kindKey(S, c, k) {
   return false;
 }
 
+// 条文の趣旨（条文のカードの答えのあとに出す。2026-12-04 ぐーぐるの希望）
+//   shushi:{ text, src }。src は出典（本と頁）。書いていなければ「AI のまとめ」と出す
+function shushiHTML(c) {
+  const h = c.shushi; if (!h || !h.text) return '';
+  return `<div class="shushi"><b>趣旨</b>${esc(h.text)}<span class="src ${h.src ? 'ok' : ''}">${h.src ? esc(h.src) : 'AI のまとめ（テキストで確かめてね）'}</span></div>`;
+}
+
 // ---------- カードの記録の画面：答えを全部見せる ----------
 function kindAnswerHTML(c) {
+  return kindAnswerBody(c) + shushiHTML(c);
+}
+function kindAnswerBody(c) {
   const fillAll = (text, blanks) => `<div class="fill">${splitBlanks(text).map(p => typeof p === 'string' ? esc(p)
     : `<span class="bk ok">${esc((blanks[p.i] && blanks[p.i].ans) || p.ans)}<sup>${(blanks[p.i] && blanks[p.i].stage) || 1}</sup></span>`).join('')}</div>`;
   if (c.type === '穴埋め') {
