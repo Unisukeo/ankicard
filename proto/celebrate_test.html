@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<base href="../">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>正解の演出を見る</title>
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@800;900&display=swap" rel="stylesheet">
+<style>
+  body { margin:0; background:#fdf8ee; color:#2b2420; font-family:system-ui,"Yu Gothic UI",sans-serif; }
+  .wrap { max-width:440px; margin:0 auto; padding:12px 16px 40px; }
+  h1 { font-size:18px; margin:4px 0; }
+  p { font-size:13px; color:#7a6f63; margin:4px 0 12px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  button { font:inherit; font-size:15px; padding:12px 8px; border-radius:12px; border:1px solid #e7dccb; background:#fff; cursor:pointer; }
+  button.big { grid-column:1/-1; background:#ff7a45; color:#fff; border:none; font-weight:700; }
+  button.sub { grid-column:1/-1; }
+  label { display:block; margin:12px 0 4px; font-size:14px; }
+  .card { margin-top:16px; padding:20px; border-radius:16px; background:#fff; border:1px solid #e7dccb; font-size:16px; line-height:1.7; }
+  #celebrate { position:fixed; inset:0; z-index:55; pointer-events:none; }
+  #celebrate canvas { pointer-events:none; }
+  /* ---- コンボ（試し） ---- */
+  .combo { position:sticky; top:0; z-index:60; display:flex; align-items:center; gap:10px; padding:8px 10px; margin:0 -6px 10px; border-radius:14px;
+    background:rgba(255,255,255,.92); border:1px solid #e7dccb; box-shadow:0 2px 8px rgba(0,0,0,.06); }
+  .cnum { min-width:72px; text-align:center; font-family:"M PLUS Rounded 1c",sans-serif; font-weight:900; line-height:1; color:#c8bba8; }
+  .cnum b { display:block; font-size:34px; transition:color .2s; }
+  .cnum small { font-size:11px; letter-spacing:.1em; }
+  .combo.on .cnum { color:var(--lap); }
+  .combo.on .cnum b { text-shadow:0 0 12px var(--glow); }
+  .cnum.pop b { animation:npop .35s cubic-bezier(.3,1.8,.5,1); }
+  @keyframes npop { 0% { transform:scale(calc(1.4 + var(--k) * .6)); } 100% { transform:scale(1); } }
+  .notes { flex:1; display:grid; grid-template-columns:repeat(8,1fr); gap:3px; }
+  .notes i { position:relative; height:30px; border-radius:6px; background:#efe6d6; font-style:normal; font-size:11px; font-weight:700; color:#b5a891;
+    display:flex; align-items:flex-end; justify-content:center; padding-bottom:2px; overflow:hidden; }
+  .notes i::before { content:""; position:absolute; left:0; right:0; bottom:0; height:0; background:var(--lap); transition:height .15s; }
+  .notes i span { position:relative; }
+  .notes i.on { color:#fff; box-shadow:0 0 8px var(--glow); }
+  .notes i.on::before { height:calc(30% + var(--n) * 10%); }
+  .notes i.now { animation:nhit .4s ease-out; }
+  @keyframes nhit { 0% { transform:translateY(-6px) scale(1.25); filter:brightness(1.8); } 100% { transform:none; } }
+  .combo.full .notes i { animation:nrain .5s ease-out 3; }
+  .combo.max .notes i::before { height:100%; background:linear-gradient(#ff5f6d,#ffe066,#69db7c,#4dabf7,#9775fa); }
+  .combo.max .notes i { color:#fff; box-shadow:0 0 8px #fff3b0; }
+  .combo.max .cnum { color:#ff8a00; }
+  .combo.max .cnum b { text-shadow:0 0 14px #ffd23f; }
+  .combo[data-dec="1"] .cnum { color:#ff6b1a; } .combo[data-dec="1"] .cnum b { text-shadow:0 0 14px #ffa94d; }
+  .combo[data-dec="2"] .cnum { color:#e01e1e; } .combo[data-dec="2"] .cnum b { text-shadow:0 0 14px #ff8787; }
+  .combo[data-dec="3"] .cnum { color:#a50e0e; } .combo[data-dec="3"] .cnum b { text-shadow:0 0 16px #ff4d4d; }
+  .combo[data-dec="4"] .cnum { color:#b0104d; } .combo[data-dec="4"] .cnum b { text-shadow:0 0 18px #ff4d6d; }
+  @keyframes nrain { 50% { transform:translateY(-8px); filter:brightness(1.6); } }
+  .combo.break { animation:shake .35s; }
+  @keyframes shake { 25% { transform:translateX(-8px); } 50% { transform:translateX(6px); } 75% { transform:translateX(-3px); } }
+  .ox { display:grid; grid-template-columns:2fr 1fr; gap:8px; margin:8px 0 4px; }
+  .ox button { font-size:22px; font-weight:900; padding:16px; touch-action:manipulation; user-select:none; -webkit-user-select:none; }
+  .ox .o { background:#ff5f6d; color:#fff; border:none; }
+  .ox .x { background:#5c6b7a; color:#fff; border:none; }
+  h2 { font-size:15px; margin:18px 0 4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>正解の演出を見る（テスト）</h1>
+  <div class="combo" id="combo" style="--lap:#ffb100;--glow:#ffd23f;--k:0">
+    <div class="cnum" id="cnum"><b id="cn">0</b><small>連続</small></div>
+    <div class="notes" id="notes"></div>
+  </div>
+  <h2>コンボの試し</h2>
+  <p>○ を押すたびに「ド・レ・ミ…」と1音ずつ上がって、8つ目の高いドで「ドッパーン」。そのあとは ○ のたびに毎回ドッパーン、ゲージは虹色のまま。× で0に戻る。</p>
+  <div class="ox"><button class="o" id="bo">○ 正解</button><button class="x" id="bx">× まちがい</button></div>
+  <h2>ドッパーンを選んで見る</h2>
+  <div class="grid" id="rgrid"></div>
+  <h2>ド〜シの段を見る</h2>
+  <div class="grid" id="sgrid" style="grid-template-columns:repeat(4,1fr)"></div>
+  <h2>× の演出を見る</h2>
+  <div class="grid" id="mgrid"></div>
+  <h2>前の演出（12種類）</h2>
+  <p>押すとその演出が出る（本番の celebrate.js）。</p>
+  <div class="grid" id="grid"></div>
+  <label>ゲージ：<span id="lv">1</span> / 5（大きいほどキラキラが多い）</label>
+  <input type="range" id="level" min="1" max="5" value="1" style="width:100%">
+  <div class="card">問題の板の見本：代理人がその権限内において本人のためにすることを示してした意思表示は、本人に対して直接にその効力を生ずる。</div>
+</div>
+<script src="lib/phaser.min.js"></script>
+<script src="celebrate.js"></script>
+<script>
+// 音：data/se の mp3 を読む（PC で試すときだけ。app.js の SE_FILES と同じ名前）
+const FILES = { fx_jajean: 'jajean1', fx_cracker: 'cracker1', fx_don: 'don-1', fx_taiko: 'drum-japanese1', fx_kira: 'kira1', fx_shine: 'shine4',
+  fx_coin: 'money1', fx_firework: 'fireworks1', fx_boing: 'boyoyon1', fx_puyon: 'puyon1', fx_thunder: 'thunder1', fx_trumpet: 'trumpet1', fx_cheer: 'people-stadium-cheer1', correct: 'correct3' };
+let ac = null; const BUF = {}, live = [];   // live：鳴っている効果音（ドッパーンが続いたら前のを止める）
+const hush = () => { const t = ac.currentTime; live.splice(0).forEach(g => { g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(.0001, t + .06); }); };
+async function loadSounds() {
+  ac = new AudioContext();
+  await Promise.all(Object.entries(FILES).map(async ([k, f]) => {
+    try { const r = await fetch(`../data/se/${f}.mp3`); if (r.ok) BUF[k] = await ac.decodeAudioData(await r.arrayBuffer()); } catch {}
+  }));
+}
+function sound(name, max) {
+  const b = ac && BUF[name]; if (!b) return false;
+  const s = ac.createBufferSource(), g = ac.createGain(), v = .5 * fxVol; g.gain.value = v; s.buffer = b; s.connect(g).connect(ac.destination);
+  const t = ac.currentTime; s.start(); live.push(g); s.onended = () => { const i = live.indexOf(g); if (i >= 0) live.splice(i, 1); };
+  if (max && max < b.duration) { g.gain.setValueAtTime(v, t + Math.max(0, max - .15)); g.gain.linearRampToValueAtTime(.0001, t + max); s.stop(t + max + .02); }
+  return true;
+}
+Celebrate.init(sound);
+
+const NAMES = ['下からドーン', '集中線ズーム', '回転ジャンプ', 'クラッカー', '光の花火', '光の輪', 'Clawd 3連ぽん', '後光', 'ハートどっさり', '雷ドン', '金貨ザクザク', '星の雨'];
+const grid = document.getElementById('grid'), lvEl = document.getElementById('level');
+lvEl.oninput = () => document.getElementById('lv').textContent = lvEl.value;
+let queue = [];
+function show(opt) {
+  if (!ac) loadSounds();
+  fxVol = 1;
+  return Celebrate.play({ level: +lvEl.value, max: 5, ...opt }, () => { const next = queue.shift(); if (next) setTimeout(() => show(next), 250); });
+}
+NAMES.forEach((name, n) => { const b = document.createElement('button'); b.textContent = `${n + 1}. ${name}`; b.onclick = () => show({ n }); grid.appendChild(b); });
+const add = (txt, cls, fn) => { const b = document.createElement('button'); b.textContent = txt; b.className = cls; b.onclick = fn; grid.appendChild(b); };
+add('大解放（ゲージ満タン）', 'big', () => show({ level: 5, release: true }));
+add('ばらばらに1つ（本番と同じ）', 'sub', () => show({}));
+
+// ---- コンボ（試し）：○ のたびにドレミ…と上がり、8つ目の高いドで「ドッパーン」。そのあとは × まで毎回ドッパーン ----
+const SCALE = ['ド', 'レ', 'ミ', 'ファ', 'ソ', 'ラ', 'シ', 'ド'];
+const FREQ = [523.25, 587.33, 659.25, 698.46, 783.99, 880, 987.77, 1046.5];
+const fq = i => FREQ[i % 7] * 2 ** Math.floor(i / 7);          // 音階の i 番目（7 ごとに1オクターブ上）
+const comboEl = document.getElementById('combo'), cnumEl = document.getElementById('cnum'), cnEl = document.getElementById('cn'), notesEl = document.getElementById('notes');
+notesEl.innerHTML = SCALE.map((s, i) => `<i style="--n:${i}"><span>${s}</span></i>`).join('');
+let combo = 0, fxVol = 1;
+function bell(f, at, vol = .22, len = .9) {    // 鉄琴のような音
+  [[1, 'sine', 1], [2, 'triangle', .3], [3.01, 'sine', .12]].forEach(([m, type, v]) => {
+    const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.value = f * m;
+    g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol * v, at + .005); g.gain.exponentialRampToValueAtTime(.0001, at + len / m);
+    o.connect(g).connect(ac.destination); o.start(at); o.stop(at + len); });
+}
+function boomSound(at) {   // ドッ（低い音がずんと落ちる）＋パーン（ざっと広がる）
+  const o = ac.createOscillator(), g = ac.createGain(); o.frequency.setValueAtTime(160, at); o.frequency.exponentialRampToValueAtTime(38, at + .5);
+  g.gain.setValueAtTime(.7, at); g.gain.exponentialRampToValueAtTime(.001, at + .6); o.connect(g).connect(ac.destination); o.start(at); o.stop(at + .6);
+  const n = ac.createBuffer(1, ac.sampleRate * .8, ac.sampleRate), d = n.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
+  const s = ac.createBufferSource(), sg = ac.createGain(), hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1800;
+  s.buffer = n; sg.gain.value = .35; s.connect(hp).connect(sg).connect(ac.destination); s.start(at);
+}
+function paint(step, hit) {
+  comboEl.style.setProperty('--k', Math.min(1, combo / 24));
+  comboEl.classList.toggle('on', combo > 0);
+  comboEl.classList.toggle('max', combo >= 8);   // 完成したら、× までずっと虹色のまま
+  comboEl.dataset.dec = Math.min(4, Math.floor(combo / 10));   // 10 の区切りで数字の色を赤めに
+  cnEl.textContent = combo;
+  [...notesEl.children].forEach((el, i) => { el.classList.toggle('on', i <= step); el.classList.remove('now'); });
+  if (hit) { const el = notesEl.children[step]; void el.offsetWidth; el.classList.add('now'); cnumEl.classList.remove('pop'); void cnumEl.offsetWidth; cnumEl.classList.add('pop'); }
+}
+function comboHit() {
+  if (!ac) loadSounds();
+  combo++;
+  const step = Math.min(combo, 8) - 1, t = ac.currentTime + .005;   // 8つ目で完成。そのあとは毎回ドッパーン
+  comboEl.classList.remove('full', 'break');
+  paint(step, true);
+  if (combo < 8) {
+    bell(fq(step), t);
+    // ド〜シの段：大人しめから少しずつ上がる
+    fxVol = .4; Celebrate.play({ step, combo });
+    return;
+  }
+  // ドッパーン：押した瞬間に「ドッ」と和音、すぐ上にキラキラと駆け上がる。演出と大きい数字も同時に出す
+  hush(); boomSound(t);
+  [7, 9, 11, 14].forEach(i => bell(fq(i), t, .18, 1.8));
+  [7, 9, 11, 14, 16, 18, 21].forEach((i, k) => bell(fq(i), t + .06 + k * .04, .1, .5));
+  void comboEl.offsetWidth; comboEl.classList.add('full');
+  fxVol = .5; Celebrate.play({ release: true, combo });
+}
+function comboMiss() {
+  if (!ac) loadSounds();
+  const had = combo; combo = 0;
+  if (had) { const t = ac.currentTime + .01; bell(330, t, .18, .4); bell(247, t + .14, .18, .6); }
+  comboEl.classList.remove('full', 'break'); void comboEl.offsetWidth; if (had) comboEl.classList.add('break');
+  paint(-1, false);
+  Celebrate.miss({ broke: had });
+}
+document.getElementById('bo').addEventListener('pointerdown', e => { e.preventDefault(); comboHit(); });
+document.getElementById('bx').addEventListener('pointerdown', e => { e.preventDefault(); comboMiss(); });
+addEventListener('keydown', e => { if (e.repeat) return; if (e.key === 'o' || e.key === ' ') { e.preventDefault(); comboHit(); } else if (e.key === 'x') comboMiss(); });
+paint(-1, false);
+
+Celebrate.RELEASES.forEach((name, r) => { const b = document.createElement('button'); b.textContent = name; b.onclick = () => { if (!ac) loadSounds(); hush(); fxVol = .5; boomSound(ac.currentTime + .005); Celebrate.play({ release: true, r, combo: 8 }); }; document.getElementById('rgrid').appendChild(b); });
+SCALE.slice(0, 7).forEach((name, step) => { const b = document.createElement('button'); b.textContent = name; b.onclick = () => { if (!ac) loadSounds(); fxVol = .4; bell(fq(step), ac.currentTime + .005); Celebrate.play({ step, combo: step + 1 }); }; document.getElementById('sgrid').appendChild(b); });
+Celebrate.MISSES.forEach((name, m) => { const b = document.createElement('button'); b.textContent = name; b.onclick = () => { if (!ac) loadSounds(); const t = ac.currentTime + .01; bell(330, t, .18, .4); bell(247, t + .14, .18, .6); Celebrate.miss({ m }); }; document.getElementById('mgrid').appendChild(b); });
+add('1番から順に全部', 'sub',() => { queue = NAMES.map((_, n) => ({ n })); queue.push({ level: 5, release: true }); show(queue.shift()); });
+</script>
+</body>
+</html>

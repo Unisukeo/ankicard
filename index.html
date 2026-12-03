@@ -167,12 +167,23 @@ ul.topics li a { display: flex; align-items: center; gap: 8px; color: var(--text
 .fx-x .pop .chara { animation: wobble .35s .15s ease-in-out 2; transform-origin: 50% 100%; }
 /* Clawd のドット絵はぼかさない */
 img.chara { image-rendering: pixelated; }
-/* ゲージ：○ が5つで大解放（2026-12-02） */
-.gauge { display: inline-flex; gap: 4px; }
-.gauge i { width: 16px; height: 10px; border-radius: 3px; background: var(--line); }
-.gauge i.on { background: linear-gradient(#ffe066, #ffb100); box-shadow: 0 0 6px #ffd23f; }
-.gauge.up i.on:last-of-type { animation: gpop .5s ease-out; }
-.gauge.full i { background: linear-gradient(90deg, #ff5f6d, #ffe066, #69db7c, #4dabf7, #9775fa); box-shadow: 0 0 10px #fff3b0; animation: gpop .5s ease-out 3; }
+/* コンボ：続けて ○ の数と、ド〜ドの8マス。8つでドッパーン、そのあとは虹色のまま。10 の区切りで数字が赤くなる（2026-12-03） */
+.combo { display: inline-flex; align-items: center; gap: 6px; }
+.combo b { min-width: 1.6em; text-align: right; font-family: "M PLUS Rounded 1c", system-ui, sans-serif; font-weight: 900; font-size: 18px; line-height: 1; color: var(--line); }
+.combo.on b { color: #ff8a00; text-shadow: 0 0 8px #ffd23f; }
+.combo[data-dec="1"] b { color: #ff6b1a; text-shadow: 0 0 8px #ffa94d; }
+.combo[data-dec="2"] b { color: #e01e1e; text-shadow: 0 0 8px #ff8787; }
+.combo[data-dec="3"] b { color: #a50e0e; text-shadow: 0 0 10px #ff4d4d; }
+.combo[data-dec="4"] b { color: #b0104d; text-shadow: 0 0 10px #ff4d6d; }
+.combo.up b, .combo.full b { animation: gpop .35s cubic-bezier(.3,1.8,.5,1); }
+.combo .notes { display: inline-flex; gap: 3px; }
+.combo .notes i { width: 14px; height: 10px; border-radius: 3px; background: var(--line); font-size: 0; }
+.combo .notes i.on { background: linear-gradient(#ffe066, #ffb100); box-shadow: 0 0 6px #ffd23f; }
+.combo.up .notes i.now { animation: gpop .4s ease-out; }
+.combo.max .notes i { background: linear-gradient(90deg, #ff5f6d, #ffe066, #69db7c, #4dabf7, #9775fa); box-shadow: 0 0 8px #fff3b0; }
+.combo.full .notes i { animation: gpop .5s ease-out 2; }
+.combo.break { animation: cshake .35s; }
+@keyframes cshake { 25% { transform: translateX(-6px); } 50% { transform: translateX(5px); } 75% { transform: translateX(-2px); } }
 @keyframes gpop { 50% { transform: scale(1.5); filter: brightness(1.6); } }
 /* ○ の短い演出（celebrate.js、Phaser）を重ねる層 */
 #celebrate { position: fixed; inset: 0; z-index: 55; pointer-events: none; }

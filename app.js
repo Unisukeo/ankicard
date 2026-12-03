@@ -338,11 +338,16 @@ async function loadSE() {
 }
 // 取ってきた音を鳴らす。なければ false
 // max（秒）を渡すと、そこで すっと小さくして止める（長い音を短い演出に合わせる）
+let FX_VOL = 1;          // 演出の効果音（fx_*）の大きさの倍率。コンボの音階を聞こえやすくするため小さめにする
+const FX_LIVE = [];      // 鳴っている演出の効果音。ドッパーンが続いたら前のを止める
+function hushFX() { const ac = audioCtx; if (!ac) return; const t = ac.currentTime;
+  FX_LIVE.splice(0).forEach(g => { g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(.0001, t + .06); }); }
 function playSE(name, max) {
   const ac = ctx(), b = SE_BUF[name]; if (!ac || !b) return false;
-  const s = ac.createBufferSource(), g = ac.createGain(), vol = SE_VOL[name] ?? 0.7;
+  const s = ac.createBufferSource(), g = ac.createGain(), vol = (SE_VOL[name] ?? 0.7) * (name.startsWith('fx_') ? FX_VOL : 1);
   s.buffer = b.buf; g.gain.value = vol;
   s.connect(g).connect(ac.destination); s.start(0, b.off);
+  if (name.startsWith('fx_')) { FX_LIVE.push(g); s.onended = () => { const i = FX_LIVE.indexOf(g); if (i >= 0) FX_LIVE.splice(i, 1); }; }
   const len = b.buf.duration - b.off;
   if (max && max < len) { const t = ac.currentTime; g.gain.setValueAtTime(vol, t + Math.max(0, max - 0.15)); g.gain.linearRampToValueAtTime(0.0001, t + max); s.stop(t + max + 0.02); }
   return { s, g, len: Math.min(len, max || len) };
@@ -452,30 +457,70 @@ function clawd({ face = 'normal', sign = null, arms = 'down', cls = '' } = {}) {
 const JOY = ['f10', 'f11', 'f09'];   // ハッピー・手振り・ジャンプ
 const SAD = ['f14'];                 // しょんぼり
 const pick = a => a[Math.floor(Math.random() * a.length)];
-// ゲージ：○ のたびに1つたまり（× では減らない）、満タンで大解放。たまるほど ○ の音が高くなる。端末に残して次の回にも持ちこす
-const GAUGE_MAX = 5, KEY_GAUGE = 'ankicard.gauge';
-const gauge = () => Math.min(GAUGE_MAX - 1, Number(localStorage.getItem(KEY_GAUGE)) || 0);
-function gaugeHTML(n = gauge()) {
-  return `<div class="gauge" id="gauge" title="○ が ${GAUGE_MAX} つで大解放">${Array.from({ length: GAUGE_MAX }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</div>`;
+// コンボ：続けて ○ の数（2026-12-03 ぐーぐる。前の「○ 5つで大解放」のゲージから替えた）
+//   ○ のたびに ド・レ・ミ…と1音ずつ上がり、8つ目の高いドで「ドッパーン」。そのあとは ○ のたびに毎回ドッパーン。× で 0 に戻る
+//   ド〜シの演出は大人しめから少しずつ上げる。文字は出さず、コンボの数だけを大きく出す（10 の区切りで色が赤くなる）
+//   端末に残して、次の回にも持ちこす
+const COMBO_DONE = 8, KEY_COMBO = 'ankicard.combo';
+const combo = () => Number(localStorage.getItem(KEY_COMBO)) || 0;
+const SCALE = ['ド', 'レ', 'ミ', 'ファ', 'ソ', 'ラ', 'シ', 'ド'];
+function comboHTML(n = combo()) {
+  const step = Math.min(n, COMBO_DONE) - 1;
+  return `<div class="combo${n > 0 ? ' on' : ''}${n >= COMBO_DONE ? ' max' : ''}" id="combo" data-dec="${Math.min(4, Math.floor(n / 10))}" title="続けて ○ の数。${COMBO_DONE} つでドッパーン">`
+    + `<b>${n}</b><span class="notes">${SCALE.map((x, i) => `<i class="${i <= step ? 'on' : ''}${i === step ? ' now' : ''}">${x}</i>`).join('')}</span></div>`;
 }
-// ○ の音の高さ：ド・レ・ミ・ソ・ラ と上がり、大解放はドミソの駆け上がり
-const NOTES = [1046.5, 1174.7, 1318.5, 1568, 1760];
-function chime(level, release) {
-  const ac = ctx(); if (!ac) return;
-  const ring = (f, at, vol = 0.18) => { tone(ac, { at, from: f, len: 0.5, type: 'triangle', vol }); tone(ac, { at, from: f * 2, len: 0.3, vol: vol * 0.35 }); };
-  if (release) [1046.5, 1318.5, 1568, 2093, 2637, 3136, 4186].forEach((f, i) => ring(f, i * 0.06, 0.16));
-  else ring(NOTES[Math.min(level, GAUGE_MAX) - 1], 0.05);
+function paintCombo(n, cls) {
+  const g = document.getElementById('combo'); if (!g) return;
+  g.outerHTML = comboHTML(n);
+  if (cls) document.getElementById('combo').classList.add(cls);
 }
-// ○ の演出：短くド派手な演出（celebrate.js）が出せればそれ、だめなら今までの丸と紙ふぶき。出した長さ（ms）を返す
+// ○ の音：鉄琴のような音で ド・レ・ミ…（C6〜C7）
+const FREQ = [1046.5, 1174.7, 1318.5, 1396.9, 1568, 1760, 1975.5];
+const fq = i => FREQ[i % 7] * 2 ** Math.floor(i / 7);
+function bell(ac, f, at, vol = .2, len = .9) {
+  [[1, 'sine', 1], [2, 'triangle', .3], [3.01, 'sine', .12]].forEach(([m, type, v]) => {
+    const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.value = f * m;
+    g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(vol * v, at + .005); g.gain.exponentialRampToValueAtTime(.0001, at + len / m);
+    o.connect(g).connect(ac.destination); o.start(at); o.stop(at + len); });
+}
+// ドッ（低い音がずんと落ちる）＋パーン（ざっと広がる）。押した瞬間に鳴らす
+function boom(ac, at) {
+  const o = ac.createOscillator(), g = ac.createGain(); o.frequency.setValueAtTime(160, at); o.frequency.exponentialRampToValueAtTime(38, at + .5);
+  g.gain.setValueAtTime(.7, at); g.gain.exponentialRampToValueAtTime(.001, at + .6); o.connect(g).connect(ac.destination); o.start(at); o.stop(at + .6);
+  const n = ac.createBuffer(1, ac.sampleRate * .8, ac.sampleRate), d = n.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
+  const s = ac.createBufferSource(), sg = ac.createGain(), hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1800;
+  s.buffer = n; sg.gain.value = .35; s.connect(hp).connect(sg).connect(ac.destination); s.start(at);
+}
+// ○：コンボを1つ増やして、音と演出。次の問題に移るまで待つ長さ（ms）を返す（演出は次の問題の裏で続く）
 function markO() {
-  const level = gauge() + 1, release = level >= GAUGE_MAX;
-  localStorage.setItem(KEY_GAUGE, release ? 0 : level);
-  chime(level, release);
-  const g = document.getElementById('gauge');
-  if (g) { g.outerHTML = gaugeHTML(release ? GAUGE_MAX : level); const n = document.getElementById('gauge'); n.classList.add(release ? 'full' : 'up'); }
-  const len = typeof Celebrate !== 'undefined' && Celebrate.play({ level, max: GAUGE_MAX, release });
-  if (len) return len;
-  SE.correct(); bigMark('o'); return 450;
+  const n = combo() + 1, step = Math.min(n, COMBO_DONE) - 1, done = n >= COMBO_DONE;
+  localStorage.setItem(KEY_COMBO, n);
+  paintCombo(n, done ? 'full' : 'up');
+  const ac = ctx(), t = ac ? ac.currentTime + .005 : 0;
+  const can = typeof Celebrate !== 'undefined' && Celebrate.ready;
+  if (!done) {
+    if (ac) bell(ac, fq(step), t);
+    FX_VOL = .45;
+    if (can && Celebrate.play({ step, combo: n })) return 500;
+    if (!ac) SE.correct();
+    bigMark('o'); return 450;
+  }
+  // ドッパーン：前の効果音を止めて、ドッと和音、すぐ上にキラキラと駆け上がる
+  hushFX();
+  if (ac) { boom(ac, t); [7, 9, 11, 14].forEach(i => bell(ac, fq(i), t, .16, 1.8)); [7, 9, 11, 14, 16, 18, 21].forEach((i, k) => bell(ac, fq(i), t + .06 + k * .04, .09, .5)); }
+  FX_VOL = .55;
+  if (can && Celebrate.play({ release: true, combo: n })) return 700;
+  if (!ac) SE.correct();
+  bigMark('o'); return 450;
+}
+// ×：コンボを 0 に戻して、Clawd が落ちこむ（3 以上で途切れたら「〇連続でストップ」）
+function markX() {
+  const n = combo();
+  localStorage.setItem(KEY_COMBO, 0);
+  paintCombo(0, n ? 'break' : '');
+  SE.wrong();
+  if (!(typeof Celebrate !== 'undefined' && Celebrate.ready && Celebrate.miss({ broke: n }))) bigMark('x');
 }
 function bigMark(kind) {
   const fx = document.createElement('div');
@@ -658,7 +703,7 @@ function viewSolve() {
   const s = state()[c.id];
   const n = c.show_count && c.items ? `（${c.items.length}つ）` : '';
   const head = `
-    <div class="progress"><span>${esc(S.label)}</span>${gaugeHTML()}<span>のこり ${S.queue.length - S.pos}枚</span></div>
+    <div class="progress"><span>${esc(S.label)}</span>${comboHTML()}<span>のこり ${S.queue.length - S.pos}枚</span></div>
     <div class="qcard" id="qcard">
       <div class="meta">${esc(c.subject)} › ${esc(c.field)} › <b>${esc(c.topic)}</b>${tierTag(c)}${stageTag(c, s)}${item.again ? '<span class="retry-tag">やり直し</span>' : ''}</div>
       ${c.question ? `<div class="q">${esc(c.question)}<span class="n">${n}</span></div>` : ''}
@@ -758,7 +803,7 @@ function answer(result) {
   record(result);
   let wait = 380;
   if (result === 'o') wait = markO();
-  else { SE.wrong(); bigMark('x'); document.getElementById('qcard')?.classList.add('shake'); }
+  else { markX(); document.getElementById('qcard')?.classList.add('shake'); }
   // 演出を見せてから次へ
   S.busy = true;
   setTimeout(() => { S.busy = false; advance(); }, wait);
@@ -830,7 +875,7 @@ function finishTyped(ok) {
   S.sec = elapsedSec(S);
   S.graded = { ok, got: c.items.map((_, j) => (G.found[j] ? 0 : -1)) };
   if (ok) markO();
-  else { SE.wrong(); bigMark('x'); }
+  else markX();
   viewSolve();
   if (!ok) document.getElementById('qcard')?.classList.add('shake');
 }
@@ -986,7 +1031,7 @@ function viewSettings() {
   };
   document.getElementById('syncnow').onclick = async () => { document.getElementById('syncmsg').textContent = '同期中…'; await sync(); after(); };
   document.getElementById('t1').onclick = () => markO();
-  document.getElementById('t2').onclick = () => { SE.wrong(); bigMark('x'); };
+  document.getElementById('t2').onclick = () => markX();
   document.getElementById('t3').onclick = () => SE.tick();
   document.getElementById('t6').onclick = () => fadeOut(SE.check(), 0.6);
   document.getElementById('t8').onclick = () => SE.miss();

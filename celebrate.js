@@ -14,6 +14,12 @@ const Celebrate = (() => {
   const SHINE = [0xffffff, 0xfff3b0, 0xffd23f, 0xffe9f3, 0xd0f0ff];   // 光る粒の色
   const RAINBOW = [0xff5f6d, 0xffa94d, 0xffe066, 0x69db7c, 0x4dabf7, 0x9775fa];
   const IMG = 'img/clawd/';
+  // コンボの数の色：10 の区切りごと（0 は 1〜9：金・ドッパーンは虹）
+  const DECADE = [null,
+    { fill: ['#fff3bf', '#ffa94d', '#ff6b1a'], glow: '#ffd8a8', ring: [0xffa94d, 0xff6b1a, 0xffe066] },
+    { fill: ['#ffd0d0', '#ff4d4d', '#d91a1a'], glow: '#ffc9c9', ring: [0xff4d4d, 0xff8787, 0xffd23f] },
+    { fill: ['#ff9b9b', '#e01e1e', '#8f0a0a'], glow: '#ff9b9b', ring: [0xe01e1e, 0xff4d4d, 0xffa94d] },
+    { fill: ['#ff8fb1', '#d6105a', '#6e0630'], glow: '#ff8fb1', ring: [0xd6105a, 0xff4d6d, 0xffd23f] }];
   // Clawd のコマ（cut_clawd.py のとおり）
   const FR = { idle: 0, blink: 2, crouch: 8, jump: 9, happy: 10, wave: 11, think: 12, wow: 13, sad: 14 };
   const BASE = 410 / 512;              // 1コマの中の足もと
@@ -79,6 +85,79 @@ const Celebrate = (() => {
       for (let i = 0; i < 9; i++) s.time.delayedCall(i * 55, () => s.shoot(rnd(40, W - 40), rnd(-60, 120))); s.word(165, 200, '#4dabf7'); },
   ];
 
+  // ---- コンボの段（ド〜シ、step 0〜6）：大人しめから少しずつ上げる。音はアプリの音階に任せ、効果音は後半だけ（2026-12-03） ----
+  const ST = [
+    // ド：小さい Clawd が下からのぞいて、小さな光の輪
+    s => { const c = s.clawd(FR.happy); c.k = CK * .45; s.rise(c, 0); s.time.delayedCall(200, () => { s.ring(W / 2, CY - 70, 0xfff3b0, .45); s.glitter(W / 2, CY - 70, 8); }); },
+    // レ：Clawd が手を振って、光の輪を2つ
+    s => { const c = s.clawd(FR.wave); c.k = CK * .5; s.rise(c, 0); [200, 290].forEach(d => s.time.delayedCall(d, () => s.ring(W / 2, CY - 80, 0xffd23f, .55))); s.glitter(W / 2, CY - 80, 12); },
+    // ミ：Clawd がひょいとはねて、キラキラ
+    s => { const c = s.clawd(FR.jump); c.k = CK * .55; s.rise(c, 0); s.pose(c, [[280, FR.happy]]); s.glitter(W / 2, CY - 90, 18); },
+    // ファ：Clawd が出て、両わきから小さな紙ふぶき
+    s => { const c = s.clawd(FR.wave); c.k = CK * .6; s.rise(c, 0); s.time.delayedCall(120, () => { s.burst(60, 860, 18, -60); s.burst(W - 60, 860, 18, 60); }); s.glitter(W / 2, CY - 110, 20); },
+    // ソ：Clawd がはねて、星が散る。ひと言（小さめ）
+    s => { S('puyon'); const c = s.clawd(FR.jump); c.k = CK * .65; s.rise(c, 0); s.pose(c, [[260, FR.happy]]);
+      s.time.delayedCall(200, () => s.stars(W / 2, CY - 130)); },
+    // ラ：後光とキラキラ。ひと言
+    s => { S('kira'); s.rays(W / 2, CY - 170); const c = s.clawd(FR.happy); c.k = CK * .72; s.rise(c, 0); s.sparkle(W / 2, CY - 170, 180); },
+    // シ：あと1つ。少し暗くして集中線、Clawd がためる
+    s => { S('shine'); s.dim(.3); s.lines(CY - 170); const c = s.clawd(FR.crouch); c.k = CK * .8; s.rise(c, 0); s.pose(c, [[300, FR.wow]]);
+      s.cameras.main.shake(120, .006); s.glitter(W / 2, CY - 170, 30); },
+  ];
+
+  // ---- × のとき：Clawd が落ちこむ（4種類、0.9 秒）。責めない・長くしない。broke：途切れたコンボの数 ----
+  const MS = [
+    // しょんぼり：涙がぽろぽろ
+    s => { const c = s.clawd(FR.sad); c.k = CK * .7; s.rise(c, 0); s.time.delayedCall(260, () => s.tears(W / 2, CY - 150)); },
+    // びっくり → しょんぼり
+    s => { const c = s.clawd(FR.wow); c.k = CK * .7; s.rise(c, 0); s.mark(W / 2 + 120, CY - 330, '！', '#ff6b6b');
+      s.time.delayedCall(420, () => { c.setFrame(FR.sad); s.tweens.add({ targets: c, y: CY + 14, duration: 200, ease: 'Quad.out' }); s.tears(W / 2, CY - 140); }); },
+    // 考え中：「？」が浮かぶ
+    s => { const c = s.clawd(FR.think); c.k = CK * .7; s.rise(c, 0); [[-130, 0], [120, 140], [10, 280]].forEach(([dx, d]) => s.time.delayedCall(200 + d, () => s.mark(W / 2 + dx, CY - 300, '？', '#4dabf7'))); },
+    // ガーン：後ろに縦線、Clawd がずーんと沈む
+    s => { s.gloom(); const c = s.clawd(FR.sad); c.k = CK * .72; s.rise(c, 0); s.time.delayedCall(300, () => s.tweens.add({ targets: c, y: CY + 24, scaleY: c.k * .92, duration: 300, ease: 'Quad.out' })); },
+  ];
+  let lastM = -1;
+
+  // ---- ドッパーン（コンボ完成）：5種類。どれも押した瞬間に光と揺れ（反応を速く見せる）。2.6 秒 ----
+  const R = [
+    // 虹の大解放（はじめの1つ）
+    s => release(s),
+    // 雷鳴：暗転して雷が何本も落ち、大きい Clawd が上から落ちてくる
+    s => { S('thunder'); s.dim(.75, REL_LEN); s.flash(); s.cameras.main.shake(300, .03);
+      for (let i = 0; i < 7; i++) s.time.delayedCall(i * 140, () => { s.zap(rnd(60, W - 60), rnd(380, 620)); if (i === 3) S('don'); });
+      const c = s.clawd(FR.wow); c.k = CK * 1.3; c.setScale(c.k); const y = c.y; c.y = -200;
+      s.tweens.add({ targets: c, y, duration: 260, ease: 'Quad.in', onComplete: () => { c.setFrame(FR.happy); s.cameras.main.shake(260, .035); s.burst(W / 2, CY, 70); s.glitter(W / 2, CY - 200, 60);
+        for (let i = 0; i < 4; i++) s.time.delayedCall(i * 120, () => s.ring(W / 2, CY, 0xffe066, 1.4)); } });
+      s.aura(W / 2, CY - 210, 1.3, REL_LEN); s.time.delayedCall(600, () => sound('fx_cheer', MAX.cheer));
+ },
+    // 花火大会：夜空に大きい花火が開き、つづけて何発も
+    s => { S('firework'); s.dim(.82, REL_LEN); s.firework(W / 2, 330, 220); s.cameras.main.shake(200, .02);
+      for (let i = 0; i < 14; i++) s.time.delayedCall(140 + i * 120, () => { s.firework(rnd(60, W - 60), rnd(120, 520), rnd(60, 130)); if (i % 4 === 0) S('firework'); });
+      const c = s.clawd(FR.wave); c.k = CK * 1.1; s.rise(c, 0); let f = 0; s.time.addEvent({ delay: 260, repeat: 8, callback: () => c.setFrame([FR.wave, FR.happy][f++ % 2]) });
+      s.time.delayedCall(500, () => sound('fx_cheer', MAX.cheer)); },
+    // 衝撃波：白く光って、光の柱と衝撃の輪が何重にも。Clawd が奥から飛び込んでくる
+    s => { S('don'); s.flash(); s.dim(.55, REL_LEN); s.lines(CY - 200); s.pillar(W / 2);
+      const c = s.clawd(FR.jump); c.k = CK * 1.2; c.setScale(CK * 4).setAlpha(0);
+      s.tweens.add({ targets: c, scale: c.k, alpha: 1, duration: 180, ease: 'Cubic.in', onComplete: () => { c.setFrame(FR.happy); S('taiko'); s.cameras.main.shake(320, .04); s.stars(W / 2, CY - 200);
+        for (let i = 0; i < 8; i++) s.time.delayedCall(i * 110, () => s.ring(W / 2, CY - 200, RAINBOW[i % 6], 1.6)); } });
+      s.time.delayedCall(300, () => sound('fx_trumpet', MAX.trumpet)); s.aura(W / 2, CY - 210, 1.4, REL_LEN);
+ },
+    // 金の嵐：金の光が下から噴き上がりつづけ、金の筋が回る
+    s => { S('coin'); s.flash(); s.dim(.5, REL_LEN); s.cameras.main.shake(220, .02);
+      const rays = s.add.container(W / 2, CY - 200).setDepth(2).setScale(0);
+      for (let i = 0; i < 16; i++) rays.add(s.add.image(0, 0, 'ray').setOrigin(.5, 1).setAngle(i * 22.5).setScale(1.2, 2).setTint(i % 2 ? 0xffd23f : 0xfff3b0).setAlpha(.5).setBlendMode('ADD'));
+      s.tweens.add({ targets: rays, scale: 1.4, duration: 300, ease: 'Back.out' }); s.tweens.add({ targets: rays, angle: -150, duration: REL_LEN });
+      const gold = s.add.particles(W / 2, H + 20, 'glow', { x: { min: -220, max: 220 }, speedY: { min: -1300, max: -800 }, speedX: { min: -200, max: 200 }, gravityY: 1300, lifespan: 1600,
+        scale: { start: .32, end: .12 }, tint: [0xffd23f, 0xffb100, 0xfff3b0], blendMode: 'ADD', frequency: 10, quantity: 3 }).setDepth(30);
+      s.time.delayedCall(REL_LEN - 900, () => gold.stop());
+      for (let i = 0; i < 4; i++) s.time.delayedCall(250 + i * 380, () => S('coin'));
+      const c = s.clawd(FR.jump); c.k = CK * 1.2; s.rise(c, 0); s.tweens.add({ targets: c, y: CY - 70, duration: 190, yoyo: true, repeat: 5, delay: 300, ease: 'Sine.out' });
+      s.time.delayedCall(400, () => sound('fx_cheer', MAX.cheer)); s.aura(W / 2, CY - 210, 1.3, REL_LEN);
+ },
+  ];
+  let lastR = -1;
+
   // ---- 大解放（ゲージが満タン）：2.6 秒 ----
   function release(s) {
     S('jajean'); sound('fx_trumpet', MAX.trumpet); s.time.delayedCall(500, () => sound('fx_cheer', MAX.cheer));
@@ -93,7 +172,7 @@ const Celebrate = (() => {
     const c = s.clawd(FR.jump); c.k = CK * 1.25; s.rise(c, 300);
     let f = 0; const seq = [FR.happy, FR.jump, FR.wave, FR.jump, FR.happy];
     s.time.addEvent({ delay: 200, repeat: 10, callback: () => { c.setFrame(seq[f++ % seq.length]); } });
-    s.tweens.add({ targets: c, y: c.y - 60, duration: 200, yoyo: true, repeat: 5, delay: 380, ease: 'Sine.out' });
+    s.tweens.add({ targets: c, y: CY - 60, duration: 200, yoyo: true, repeat: 5, delay: 380, ease: 'Sine.out' });
     s.aura(W / 2, CY - 210, 1.4, REL_LEN);
     // 光る花火をつぎつぎ
     for (let i = 0; i < 9; i++) s.time.delayedCall(200 + i * 190, () => { s.firework(rnd(70, W - 70), rnd(140, 460), rnd(70, 110)); if (i % 3 === 0) S('firework'); });
@@ -104,9 +183,8 @@ const Celebrate = (() => {
       scaleY: { start: 1.2, end: -1.2, ease: FLUTTER }, tint: COLORS, frequency: 30 }).setDepth(44);
     s.time.delayedCall(REL_LEN - 700, () => { rain.stop(); conf.stop(); });
     s.time.delayedCall(250, () => { s.burst(40, 900, 70, -60); s.burst(W - 40, 900, 70, 60); });
-    // 大きい文字
-    s.word(170, 200, '#ffd23f', '大解放！！', 120);
-    s.time.delayedCall(700, () => s.sub(290, 'キラキラ全開', '#ffffff'));
+
+
   }
 
   class Boot extends Phaser.Scene {
@@ -144,8 +222,11 @@ const Celebrate = (() => {
     init(d) { this.d = d; }
     create() {
       first = true; const d = this.d, len = d.release ? REL_LEN : LEN;
-      if (d.release) release(this);
+      if (d.miss) { this.cool(); MS[d.m](this); if (d.broke >= 3) this.sub(250, `${d.broke}連続でストップ`, '#ffffff'); }
+      else if (d.release) R[d.r](this);
+      else if (d.step >= 0) { if (d.step >= 3) this.aura(W / 2, CY - 180, (d.step - 2) / 6, LEN); ST[d.step](this); }
       else { this.aura(W / 2, CY - 180, d.level / d.max, LEN); E[d.n](this); }
+      if (d.combo > 0 && !d.miss) this.combo(d.combo, d.release ? 1 : (d.step + 1) / 8);
       this.time.delayedCall(len - 180, () => { this.tweens.add({ targets: this.children.list, alpha: 0, duration: 180 }); });
       this.time.delayedCall(len, () => { this.scene.stop(); layer.hidden = true; this.game.loop.sleep(); const f = onEnd; onEnd = null; if (f) f(); });
     }
@@ -179,6 +260,7 @@ const Celebrate = (() => {
       this.tweens.add({ targets: st, x: x - 220, y: y + 640, angle: 180, duration: 520, ease: 'Quad.in', onComplete: () => { tr.stop(); this.glitter(st.x, st.y, 10); st.destroy(); } }); }
     // 光る・暗くするのは画面全体（絵の枠は 9:16 なので、PC の横長の画面でもはみ出さないように、重ねた層の背景でやる）
     flash() { layer.animate([{ background: 'rgba(255,255,255,.9)' }, { background: 'rgba(255,255,255,0)' }], { duration: 260, easing: 'ease-out' }); }
+    cool() { layer.animate([{ background: 'rgba(60,90,160,0)', offset: 0 }, { background: 'rgba(60,90,160,.22)', offset: .15 }, { background: 'rgba(60,90,160,.22)', offset: .8 }, { background: 'rgba(60,90,160,0)', offset: 1 }], { duration: LEN }); }
     dim(a, len = LEN) { layer.animate([{ background: 'rgba(20,18,48,0)', offset: 0 }, { background: `rgba(20,18,48,${a})`, offset: .1 }, { background: `rgba(20,18,48,${a})`, offset: .82 }, { background: 'rgba(20,18,48,0)', offset: 1 }], { duration: len }); }
     word(y, delay, color = '#ff4d6d', msg = word(), size = 96) {
       const glow = this.add.text(W / 2, y, msg, { fontFamily: F, fontSize: size + 'px', fontStyle: '900', color: '#fff8c8', stroke: '#fff3b0', strokeThickness: 40 }).setOrigin(.5).setDepth(58).setBlendMode('ADD').setAlpha(0);
@@ -194,8 +276,8 @@ const Celebrate = (() => {
       this.tweens.add({ targets: t, alpha: 1, scale: 1, duration: 200, ease: 'Back.out' }); }
     burst(x, y, n, dir = 0) { this.add.particles(0, 0, 'px', { speed: { min: 380, max: 900 }, angle: { min: 225 + dir, max: 315 + dir }, gravityY: 900, lifespan: 1400,
       rotate: { start: 0, end: 900 }, scaleX: { min: .8, max: 1.4 }, scaleY: { start: 1.2, end: -1.2, ease: FLUTTER }, tint: COLORS, emitting: false }).setDepth(40).explode(n, x, y); }
-    ring(x, y, color) { [0, 70].forEach(d => { const r = this.add.image(x, y, 'ring').setTint(d ? 0xffffff : color).setScale(.2).setDepth(55).setBlendMode('ADD');
-      this.tweens.add({ targets: r, scale: 5, alpha: 0, duration: 420, delay: d, ease: 'Cubic.out' }); }); }
+    ring(x, y, color, k = 1) { [0, 70].forEach(d => { const r = this.add.image(x, y, 'ring').setTint(d ? 0xffffff : color).setScale(.2).setDepth(55).setBlendMode('ADD');
+      this.tweens.add({ targets: r, scale: 5 * k, alpha: 0, duration: 420, delay: d, ease: 'Cubic.out' }); }); }
     stars(x, y) { this.add.particles(0, 0, 'star', { speed: { min: 380, max: 900 }, lifespan: 700, scale: { start: 1.3, end: 0 }, rotate: { start: 0, end: 360 }, tint: COLORS, emitting: false }).setDepth(58).explode(24, x, y); this.ring(x, y, 0xffd23f); }
     lines(y) { const c = this.add.container(W / 2, y).setDepth(4); for (let i = 0; i < 36; i++) { const a = i / 36 * Math.PI * 2, r0 = rnd(220, 300);
       c.add(this.add.image(Math.cos(a) * r0, Math.sin(a) * r0, 'ray').setOrigin(.5, 1).setRotation(a - Math.PI / 2).setScale(rnd(.1, .25), rnd(2, 3)).setTint(0xfff3b0).setAlpha(.7).setBlendMode('ADD')); }
@@ -204,6 +286,51 @@ const Celebrate = (() => {
       this.tweens.add({ targets: c, scale: 1.6, duration: 260, ease: 'Back.out' }); this.tweens.add({ targets: c, angle: 40, duration: LEN }); }
     sparkle(x, y, r) { this.add.particles(x, y, 'flare', { emitZone: { type: 'random', source: new Phaser.Geom.Circle(0, 0, r) }, lifespan: 450, scale: { start: 1.4, end: 0 }, rotate: { start: 0, end: 120 },
       tint: [0xffd23f, 0xffffff, 0xffb100], blendMode: 'ADD', frequency: 16 }).setDepth(30); }
+    // コンボの数（文字の代わり）。k：0〜1。段が上がるほど大きく・派手に、ドッパーン（1）は特大で虹色に光る
+    combo(n, k) {
+      const big = k >= 1, size = Math.round(big ? 250 : 90 + 90 * k), y = big ? 250 : 215;
+      const mk = (fill, stroke, sw) => this.add.text(W / 2, y, String(n), { fontFamily: F, fontSize: size + 'px', fontStyle: '900', color: fill, stroke, strokeThickness: sw }).setOrigin(.5);
+      // 10 の区切りで色が変わり、だんだん赤くなる（10台：だいだい、20台：赤、30台：深紅、40 から：紅）（2026-12-03 ぐーぐる）
+      const dec = Math.min(4, Math.floor(n / 10)), HUE = DECADE[dec];
+      const glow = mk('#fff8c8', dec ? HUE.glow : big ? '#fff3b0' : '#ffe9a8', Math.round(size * .32)).setDepth(58).setBlendMode('ADD').setAlpha(0);
+      const back = mk('#fff', '#fff', Math.round(size * .26)).setDepth(59);
+      const t = mk('#ffd23f', INK, Math.round(size * .1)).setDepth(60);
+      // 中の色：ふつうは金、ドッパーンは虹
+      const g = t.context.createLinearGradient(0, 0, 0, t.height);
+      (dec ? HUE.fill : big ? ['#ff5f6d', '#ffa94d', '#ffe066', '#69db7c', '#4dabf7', '#9775fa'] : ['#fff6b0', '#ffd23f', '#ff8a00']).forEach((c, i, a) => g.addColorStop(i / (a.length - 1), c));
+      t.setFill(g);
+      const all = [glow, back, t], s0 = big ? 3.2 : 1.8 + k;
+      all.forEach(o => o.setScale(s0).setAngle(-10)); [back, t].forEach(o => o.setAlpha(0));
+      this.tweens.add({ targets: [back, t], scale: 1, alpha: 1, angle: -5, duration: big ? 160 : 140, ease: 'Back.out' });
+      this.tweens.add({ targets: glow, scale: 1.06, alpha: { from: 0, to: big ? .9 : .4 + .4 * k }, angle: -5, duration: big ? 160 : 140, ease: 'Back.out' });
+      this.time.delayedCall(big ? 120 : 100, () => {
+        this.cameras.main.shake(big ? 220 : 60 + 80 * k, big ? .03 : .004 + .01 * k);
+        this.glitter(W / 2 - t.displayWidth / 2, y, big ? 24 : Math.round(4 + 10 * k)); this.glitter(W / 2 + t.displayWidth / 2, y, big ? 24 : Math.round(4 + 10 * k));
+        if (big) { this.stars(W / 2, y); [0, 90, 180].forEach((d, i) => this.time.delayedCall(d, () => this.ring(W / 2, y, dec ? HUE.ring[i] : RAINBOW[i * 2], 1.3))); }
+        else if (k > .4) this.ring(W / 2, y, 0xffd23f, .4 + .5 * k);
+      });
+      // 光の脈：ドッパーンは数字が鼓動するように大きくなったり戻ったり
+      this.tweens.add({ targets: glow, alpha: big ? .35 : .1, duration: 200, yoyo: true, repeat: -1, delay: 260 });
+      if (big) this.tweens.add({ targets: all, scale: 1.08, duration: 180, yoyo: true, repeat: -1, delay: 300, ease: 'Sine.inOut' });
+    }
+    // 涙のしずくがこぼれる
+    tears(x, y) { [-1, 1].forEach(d => this.add.particles(x + d * 95, y, 'dot', { speedX: { min: 20 * d, max: 90 * d }, speedY: { min: -120, max: -40 }, gravityY: 900, lifespan: 700,
+      scale: { start: .9, end: .5 }, tint: 0x74c0fc, frequency: 90, quantity: 1, duration: 450 }).setDepth(12)); }
+    // ！ や ？ がぽんと出て、ふわっと上がる
+    mark(x, y, ch, color) { const t = this.add.text(x, y, ch, { fontFamily: F, fontSize: '96px', fontStyle: '900', color, stroke: '#fff', strokeThickness: 12 }).setOrigin(.5).setDepth(20).setScale(0);
+      this.tweens.add({ targets: t, scale: 1, duration: 180, ease: 'Back.out' }); this.tweens.add({ targets: t, y: y - 40, alpha: 0, duration: 500, delay: 300 }); }
+    // ガーンの縦線（青い線が上から垂れる）
+    gloom() { for (let i = 0; i < 9; i++) { const r = this.add.rectangle(W / 2 - 200 + i * 50, 120, 8, rnd(280, 460), 0x5c7cfa, .55).setOrigin(.5, 0).setDepth(2).setScale(1, 0);
+      this.tweens.add({ targets: r, scaleY: 1, duration: 260, delay: i * 25, ease: 'Quad.out' }); } }
+    // ギザギザの雷を上から (x, y) まで落とす
+    zap(x, y) { const g = this.add.graphics().setDepth(3).setBlendMode('ADD'); const pts = [{ x: x + rnd(-80, 80), y: -10 }];
+      for (let i = 1; i <= 8; i++) pts.push({ x: x + rnd(-50, 50) * (1 - i / 9), y: y * i / 8 });
+      [[18, 0xffe066, .5], [6, 0xffffff, 1]].forEach(([w, c, a]) => { g.lineStyle(w, c, a); g.strokePoints(pts); });
+      this.glitter(x, y, 14); const hit = this.add.image(x, y, 'glow').setDepth(3).setBlendMode('ADD').setTint(0xffe066).setScale(1.5);
+      this.tweens.add({ targets: [g, hit], alpha: 0, duration: 260, ease: 'Cubic.in' }); }
+    // Clawd の後ろに立つ光の柱
+    pillar(x) { const p = this.add.image(x, H / 2, 'glow').setDepth(2).setBlendMode('ADD').setTint(0xfff3b0).setScale(0, 14);
+      this.tweens.add({ targets: p, scaleX: 2.4, duration: 220, ease: 'Back.out' }); this.tweens.add({ targets: p, scaleX: 1.6, alpha: .7, duration: 300, yoyo: true, repeat: -1, delay: 220 }); }
     bolt() { const g = this.add.graphics().setDepth(2); g.fillStyle(0xffe066); g.fillPoints([{ x: 330, y: 0 }, { x: 250, y: 220 }, { x: 310, y: 220 }, { x: 220, y: 460 }, { x: 380, y: 180 }, { x: 315, y: 180 }, { x: 400, y: 0 }], true);
       this.tweens.add({ targets: g, alpha: { from: 1, to: .2 }, duration: 60, yoyo: true, repeat: 3 }); }
   }
@@ -220,12 +347,28 @@ const Celebrate = (() => {
     } catch { game = null; }
   }
   // ○ の演出を出す。出せたら長さ（ms）、出せなければ 0（done は終わったときに呼ぶ）
-  function play({ level = 1, max = 5, release = false } = {}, done) {
-    if (!ready || !game || onEnd) return 0;
-    let n; do { n = Math.floor(Math.random() * E.length); } while (n === lastN); lastN = n;   // 同じのが続かないように
+  // n を渡すとその番号の演出（見るだけのページ proto/celebrate_test.html 用）
+  // コンボ：step（0〜6。ド〜シ）を渡すと段の演出。release のとき r を渡すとそのドッパーン、渡さなければばらばら（同じのが続かない）
+  // combo：コンボの数。渡すと、文字の代わりにその数をド派手に出す
+  function play({ level = 1, max = 5, release = false, n, step, r, combo = 0 } = {}, done) {
+    if (!ready || !game) return 0;
+    onEnd = null;   // 前の演出が動いていたら打ち切って、新しいのにする（scene.start でやり直しになる）
+    if (!(n >= 0 && n < E.length)) { do { n = Math.floor(Math.random() * E.length); } while (n === lastN); }
+    lastN = n;   // 同じのが続かないように
+    if (release && !(r >= 0 && r < R.length)) { do { r = Math.floor(Math.random() * R.length); } while (r === lastR); }
+    if (release) lastR = r;
     onEnd = done || (() => {}); layer.hidden = false; game.loop.wake(); game.scale.refresh();
-    game.scene.start('fx', { n, level, max, release });
+    game.scene.start('fx', { n, level, max, release, step: step >= 0 && step < ST.length ? step : -1, r, combo });
     return release ? REL_LEN : LEN;
   }
-  return { init, play, get ready() { return ready; }, LEN, REL_LEN };
+  // × の演出を出す。broke：途切れたコンボの数（3 以上なら「〇連続でストップ」）。m を渡すとその番号
+  function miss({ broke = 0, m } = {}) {
+    if (!ready || !game) return 0;
+    if (!(m >= 0 && m < MS.length)) { do { m = Math.floor(Math.random() * MS.length); } while (m === lastM); }
+    lastM = m;
+    onEnd = () => {}; layer.hidden = false; game.loop.wake(); game.scale.refresh();
+    game.scene.start('fx', { miss: true, m, broke, step: -1 });
+    return LEN;
+  }
+  return { init, play, miss, MISSES: ['しょんぼり', 'びっくり', '考え中', 'ガーン'], get ready() { return ready; }, LEN, REL_LEN, RELEASES: ['虹の大解放', '雷鳴', '花火大会', '衝撃波', '金の嵐'] };
 })();

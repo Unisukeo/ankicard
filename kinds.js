@@ -1,6 +1,6 @@
 // 暗記カード：新しい答え方（2026-12-03〜。議題ボード「問題集から暗記カードへ」の議題5・6）
 //   穴埋め（選択肢から選ぶ。穴の段。上の段で並べ替え）・2段（段1 ○× → 段2 理由の穴埋め）・グループ分け
-//   app.js の SESSION・record・markO・SE などを使う（app.js より前に読み、呼ばれるのは app.js が読まれたあと）。
+//   app.js の SESSION・record・markO・markX・SE などを使う（app.js より前に読み、呼ばれるのは app.js が読まれたあと）。
 //
 // カードの形（cards/<科目>.json）：
 //   穴埋め   { type:'穴埋め', text:'…【法定代理人】…', blanks:[{ ans, stage, dummy:[…] }, …],
@@ -139,7 +139,7 @@ function kindFinish(S, ok) {
   const K = S.k;
   S.sec = elapsedSec(S);
   K.done = { ok };
-  if (ok) markO(); else { SE.wrong(); bigMark('x'); }
+  if (ok) markO(); else markX();
   viewSolve();
   if (!ok) document.getElementById('qcard')?.classList.add('shake');
 }
