@@ -70,9 +70,18 @@ function cardsFromDecks(decks) {
   }
   return all;
 }
+// PC で試すとき：python の http.server が出すフォルダーの一覧から .json を探す（だめなら LOCAL_CARD_FILES）
+async function localCardFiles() {
+  try {
+    const res = await fetch(LOCAL_CARD_DIR, { cache: 'no-cache' });
+    const names = [...(await res.text()).matchAll(/href="([^"?#/]+\.json)"/g)].map(m => decodeURIComponent(m[1]));
+    if (names.length) return [...new Set(names)];
+  } catch { /* 一覧が出ない */ }
+  return LOCAL_CARD_FILES;
+}
 async function loadLocalCards() {
   const decks = {};
-  for (const f of LOCAL_CARD_FILES) {
+  for (const f of await localCardFiles()) {
     const res = await fetch(LOCAL_CARD_DIR + encodeURIComponent(f), { cache: 'no-cache' });
     if (!res.ok) throw new Error(`${f} が読めない（${res.status}）`);
     decks[f] = { sha: '', deck: await res.json() };
@@ -281,9 +290,10 @@ const SE_FILES = {
   // ○ の短い演出（celebrate.js）で鳴らす音（2026-11-30 AI が選び、ぐーぐるが「それでいい」）
   fx_jajean: 'jajean1', fx_cracker: 'cracker1', fx_don: 'don-1', fx_taiko: 'drum-japanese1', fx_kira: 'kira1', fx_shine: 'shine4',
   fx_coin: 'money1', fx_firework: 'fireworks1', fx_chick: 'chick-cry1', fx_boing: 'boyoyon1', fx_puyon: 'puyon1', fx_thunder: 'thunder1',
+  fx_trumpet: 'trumpet1', fx_cheer: 'people-stadium-cheer1', // 大解放（2026-12-02）
 };
 const SE_VOL = { tick: 0.5, pop: 0.6, big: 0.7, check: 0.7, correct: 0.8, wrong: 0.8, finish: 0.8,
-  fx_jajean: 0.5, fx_cracker: 0.6, fx_don: 0.8, fx_taiko: 0.7, fx_kira: 0.35, fx_shine: 0.4, fx_coin: 0.45, fx_firework: 0.5, fx_chick: 0.45, fx_boing: 0.45, fx_puyon: 0.5, fx_thunder: 0.5 };
+  fx_jajean: 0.5, fx_cracker: 0.6, fx_don: 0.8, fx_taiko: 0.7, fx_kira: 0.35, fx_shine: 0.4, fx_coin: 0.45, fx_firework: 0.5, fx_chick: 0.45, fx_boing: 0.45, fx_puyon: 0.5, fx_thunder: 0.5, fx_trumpet: 0.5, fx_cheer: 0.45 };
 const SE_CACHE = 'ankicard-se';
 const KEY_SE = 'ankicard.se'; // 音の名前 → sha（取っておいたものを探す）
 const SE_BUF = {};            // 音の名前 → { buf, off }（off：頭の無音を飛ばす秒数）
@@ -438,13 +448,33 @@ function clawd({ face = 'normal', sign = null, arms = 'down', cls = '' } = {}) {
 }
 
 // ---------- 演出 ----------
-// キャラはニワトリとヒヨコ（Gemini で描いた絵。2026-12-01 に Clawd から入れかえた。Clawd の絵の関数はアイコン用に残す）
-const JOY = ['hen_joy_01', 'hen_joy_02', 'hen_joy_03', 'hen_joy_04', 'hen_joy_05', 'chick_joy_01', 'chick_joy_02', 'chick_joy_03', 'chick_joy_04', 'chick_joy_05', 'chick_joy_06', 'chick_joy_07', 'chick_joy_08'];
-const SAD = ['sad_01', 'sad_02', 'sad_03', 'sad_04', 'sad_05', 'sad_06'];
+// キャラは Clawd のドット絵（img/clawd/f00〜f15.png。2026-12-02 にニワトリとヒヨコから戻した。cut_clawd.py で切り出す）
+const JOY = ['f10', 'f11', 'f09'];   // ハッピー・手振り・ジャンプ
+const SAD = ['f14'];                 // しょんぼり
 const pick = a => a[Math.floor(Math.random() * a.length)];
+// ゲージ：○ のたびに1つたまり（× では減らない）、満タンで大解放。たまるほど ○ の音が高くなる。端末に残して次の回にも持ちこす
+const GAUGE_MAX = 5, KEY_GAUGE = 'ankicard.gauge';
+const gauge = () => Math.min(GAUGE_MAX - 1, Number(localStorage.getItem(KEY_GAUGE)) || 0);
+function gaugeHTML(n = gauge()) {
+  return `<div class="gauge" id="gauge" title="○ が ${GAUGE_MAX} つで大解放">${Array.from({ length: GAUGE_MAX }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</div>`;
+}
+// ○ の音の高さ：ド・レ・ミ・ソ・ラ と上がり、大解放はドミソの駆け上がり
+const NOTES = [1046.5, 1174.7, 1318.5, 1568, 1760];
+function chime(level, release) {
+  const ac = ctx(); if (!ac) return;
+  const ring = (f, at, vol = 0.18) => { tone(ac, { at, from: f, len: 0.5, type: 'triangle', vol }); tone(ac, { at, from: f * 2, len: 0.3, vol: vol * 0.35 }); };
+  if (release) [1046.5, 1318.5, 1568, 2093, 2637, 3136, 4186].forEach((f, i) => ring(f, i * 0.06, 0.16));
+  else ring(NOTES[Math.min(level, GAUGE_MAX) - 1], 0.05);
+}
 // ○ の演出：短くド派手な演出（celebrate.js）が出せればそれ、だめなら今までの丸と紙ふぶき。出した長さ（ms）を返す
 function markO() {
-  if (typeof Celebrate !== 'undefined' && Celebrate.play()) return Celebrate.LEN;
+  const level = gauge() + 1, release = level >= GAUGE_MAX;
+  localStorage.setItem(KEY_GAUGE, release ? 0 : level);
+  chime(level, release);
+  const g = document.getElementById('gauge');
+  if (g) { g.outerHTML = gaugeHTML(release ? GAUGE_MAX : level); const n = document.getElementById('gauge'); n.classList.add(release ? 'full' : 'up'); }
+  const len = typeof Celebrate !== 'undefined' && Celebrate.play({ level, max: GAUGE_MAX, release });
+  if (len) return len;
   SE.correct(); bigMark('o'); return 450;
 }
 function bigMark(kind) {
@@ -458,10 +488,10 @@ function bigMark(kind) {
       bits += `<i style="--dx:${Math.cos(ang) * dist}px;--dy:${Math.sin(ang) * dist}px;--r:${Math.random() * 720 - 360}deg;background:${colors[i % colors.length]};animation-delay:${Math.random() * 0.08}s"></i>`;
     }
     fx.innerHTML = `<div class="burst">${bits}</div><svg class="mark" viewBox="0 0 200 200"><circle cx="100" cy="100" r="74"/></svg>`
-      + `<div class="pop"><img class="chara" src="img/chara/${pick(JOY)}.webp" alt=""></div>`;
+      + `<div class="pop"><img class="chara" src="img/clawd/${pick(JOY)}.png" alt=""></div>`;
   } else {
     fx.innerHTML = `<svg class="mark" viewBox="0 0 200 200"><path d="M50 50 L150 150 M150 50 L50 150"/></svg>`
-      + `<div class="pop"><img class="chara" src="img/chara/${pick(SAD)}.webp" alt=""></div>`;
+      + `<div class="pop"><img class="chara" src="img/clawd/${pick(SAD)}.png" alt=""></div>`;
   }
   document.body.appendChild(fx);
   setTimeout(() => fx.remove(), kind === 'o' ? 1000 : 800);
@@ -510,7 +540,7 @@ function viewHome() {
   const flagged = CARDS.filter(c => st[c.id].flag);
   const top = solved.slice(0, 3);
   render(`
-    <div class="greet"><img class="mini chara" src="img/chara/${pick(JOY)}.webp" alt=""><div class="bubble">${esc(greeting(hot, fresh.length, doneToday))}</div></div>
+    <div class="greet"><img class="mini chara" src="img/clawd/${pick(JOY)}.png" alt=""><div class="bubble">${esc(greeting(hot, fresh.length, doneToday))}</div></div>
     <div class="counts">
       <div class="count"><b>${hot}</b><span>× あり（最近3日）</span></div>
       <div class="count"><b>${fresh.length}</b><span>まだ解いていない</span></div>
@@ -521,13 +551,13 @@ function viewHome() {
     <button class="big" id="fresh" data-se="big" ${fresh.length ? '' : 'disabled'} style="margin-top:10px">まだ解いていないのを解く<small>${Math.min(set.perSession, fresh.length)}枚</small></button>
     <h2>分野から選ぶ</h2>
     ${fieldTree(st)}
-    ${flagged.length ? `<button class="chip" id="flagged" data-se="big" style="margin-top:4px">「直して」を付けたカードを解く<small>${flagged.length}</small></button>` : ''}
+    ${flagged.length ? `<button class="chip" id="flagged" data-se="big" style="margin-top:4px">チェックを付けたカードを解く<small>${flagged.length}</small></button>` : ''}
     <p class="muted">カード ${CARDS.length}枚 ・ 1回に ${set.perSession}枚まで ・ 今日 ${md(today())}</p>
   `);
   document.getElementById('attn').onclick = () => startSession('要注意の順', solved.slice(0, set.perSession));
   document.getElementById('fresh').onclick = () => startSession('まだ解いていない', fresh.slice(0, set.perSession));
   const fb = document.getElementById('flagged');
-  if (fb) fb.onclick = () => startSession('「直して」', flagged.sort(byAttention(st)));
+  if (fb) fb.onclick = () => startSession('チェック', flagged.sort(byAttention(st)));
   bindTreeToggles();
 }
 function greeting(hot, fresh, done) {
@@ -586,7 +616,10 @@ function startSession(label, list) {
 function beginCard(S) {
   const item = S.queue[S.pos], c = item && byId(item.id);
   S.shown = false; S.sec = null; S.t0 = performance.now(); S.hidAt = null;
-  S.typing = !!(c && typeable(c));
+  S.k = isKind(c) ? kindInit(c, state()[c.id]) : null; // 新しい答え方（kinds.js）
+  S.typing = !S.k && !!(c && typeable(c));
+  S.chk = null; // チェックの欄（開いているか・書きかけのメモ）
+  S.fresh = true; // 新しいカード：出すときは上に戻す（同じカードを出し直すときは、見ている位置のまま）
   S.game = S.typing ? newGame(c) : null;
   S.graded = null; S.self = false; S.giveup = false; S.flash = null;
 }
@@ -612,7 +645,7 @@ function viewSolve() {
   const S = SESSION;
   if (S.pos >= S.queue.length) {
     render(`<div class="panel done">
-      <div class="done-clawd"><div class="sparkle">${'<i></i>'.repeat(6)}</div><img class="chara hop" src="img/chara/duo_01.webp" alt=""></div>
+      <div class="done-clawd"><div class="sparkle">${'<i></i>'.repeat(6)}</div><img class="chara hop" src="img/clawd/f10.png" alt=""></div>
       <p><b>「${esc(S.label)}」おわり</b></p>
       <p class="muted">${S.total}枚 ・ 1回目で ○ ${S.o}枚 ・ × のあと やり直し ${S.x}枚</p>
       <a class="btn primary" href="#home">ホームへ</a>
@@ -623,14 +656,23 @@ function viewSolve() {
   const item = S.queue[S.pos], c = byId(item.id);
   if (!c) { S.pos++; beginCard(S); return viewSolve(); } // カードが消えていたら飛ばす
   const s = state()[c.id];
-  const n = c.show_count ? `（${c.items.length}つ）` : '';
+  const n = c.show_count && c.items ? `（${c.items.length}つ）` : '';
   const head = `
-    <div class="progress"><span>${esc(S.label)}</span><span>のこり ${S.queue.length - S.pos}枚</span></div>
+    <div class="progress"><span>${esc(S.label)}</span>${gaugeHTML()}<span>のこり ${S.queue.length - S.pos}枚</span></div>
     <div class="qcard" id="qcard">
-      <div class="meta">${esc(c.subject)} › ${esc(c.field)} › <b>${esc(c.topic)}</b>${item.again ? '<span class="retry-tag">やり直し</span>' : ''}</div>
-      <div class="q">${esc(c.question)}<span class="n">${n}</span></div>
+      <div class="meta">${esc(c.subject)} › ${esc(c.field)} › <b>${esc(c.topic)}</b>${tierTag(c)}${stageTag(c, s)}${item.again ? '<span class="retry-tag">やり直し</span>' : ''}</div>
+      ${c.question ? `<div class="q">${esc(c.question)}<span class="n">${n}</span></div>` : ''}
       <div class="dates" style="margin-top:8px">${s.solved ? recentChips(s) : '<span class="muted">はじめて</span>'}</div>`;
-  const foot = `<div class="subacts"><a href="#home" id="quit">やめる</a><a href="#card/${encodeURIComponent(c.id)}">このカードの記録・「直して」</a></div>`;
+  const foot = `${checkHTML(S, s)}<div class="subacts"><a href="#home" id="quit">やめる</a><a href="#card/${encodeURIComponent(c.id)}">このカードの記録</a></div>`;
+  if (S.k) {
+    const [inner, bar] = kindHTML(S, c);
+    render(`${head}<div id="kind">${inner}</div></div>${bar}
+      <div class="keys">${S.k.done ? '次へ … Enter' : '選ぶ … 1〜4 の数字 ・ ○× … O と X'}</div>
+      ${foot}`, keepPos(S));
+    kindBind(S, c); bindCheck(S, c, s);
+    document.getElementById('quit').onclick = () => { SESSION = null; };
+    return;
+  }
   if (S.typing) {
     const g = S.graded;
     render(`${head}
@@ -641,7 +683,8 @@ function viewSolve() {
       ${g ? `<div class="answer-bar"><button class="next" id="bn">次へ</button>${g.ok ? '' : '<button class="self" id="bs" data-se="none">合ってた<small>○ にする</small></button>'}</div>
         <div class="keys">次へ … Enter</div>` : `<div class="keys">ローマ字で打つ ・ 確定 … スペース</div>`}
       ${foot}
-      ${g ? '' : keyboardHTML()}`, !!g);
+      ${g ? '' : keyboardHTML()}`, keepPos(S));
+    bindCheck(S, c, s);
     if (!g) { document.body.classList.add('kb-on'); bindKeyboard(); }
     else {
       document.getElementById('bn').onclick = () => nextTyped();
@@ -665,13 +708,40 @@ function viewSolve() {
     </div>
     <div class="keys">${S.shown ? '○ … 1 か O ／ × … 2 か X' : '答えを見る … スペース'}</div>
     ${foot}
-  `);
+  `, keepPos(S));
+  bindCheck(S, c, s);
   const show = document.getElementById('show');
   if (show) show.onclick = () => showAnswer();
   const bo = document.getElementById('bo'), bx = document.getElementById('bx');
   if (bo) bo.onclick = () => answer('o');
   if (bx) bx.onclick = () => answer('x');
   document.getElementById('quit').onclick = () => { SESSION = null; };
+}
+function keepPos(S) { const keep = !S.fresh; S.fresh = false; return keep; }
+// 段・札
+function tierTag(c) { return c.tier ? `<span class="tier t-${esc(c.tier)}">${esc(c.tier)}</span>` : ''; }
+function stageTag(c, s) {
+  if (!isKind(c)) return '';
+  const max = maxStage(c);
+  if (s.mastered) return '<span class="stg done">覚えた</span>';
+  return `<span class="stg" title="続けて ${STAGE_UP}回 ○ で次の段">${max > 1 ? `穴 ${s.stage}/${max}段 ・ ` : ''}続けて○ ${s.streak}/${STAGE_UP}</span>`;
+}
+// チェック（解きながら付ける。一言メモつき。記録は type:'flag'。2026-12-03〜）
+function checkHTML(S, s) {
+  if (S.chk && S.chk.open) {
+    return `<div class="chk open"><textarea id="chkmemo" placeholder="一言メモ（なくてもよい）。例：選択肢が簡単すぎる">${esc(S.chk.draft)}</textarea>
+      <div class="row"><button class="primary" id="chksave" data-se="big">チェックを付ける</button>${s.flag ? '<button id="chkoff">チェックを外す</button>' : ''}<button id="chkcancel">やめる</button></div></div>`;
+  }
+  return `<div class="chk"><button class="chip ${s.flag ? 'sel' : ''}" id="chkopen">${s.flag ? '✓ チェック済み' : '✓ チェック'}${s.flag && s.memo ? `<small>${esc(s.memo)}</small>` : ''}</button></div>`;
+}
+function bindCheck(S, c, s) {
+  const $ = id => document.getElementById(id);
+  if ($('chkopen')) $('chkopen').onclick = () => { S.chk = { open: true, draft: s.memo || '' }; viewSolve(); $('chkmemo')?.focus(); };
+  if ($('chkmemo')) $('chkmemo').oninput = e => { S.chk.draft = e.target.value; };
+  const close = () => { S.chk = null; viewSolve(); };
+  if ($('chkcancel')) $('chkcancel').onclick = close;
+  if ($('chksave')) $('chksave').onclick = () => { addEvent({ type: 'flag', card: c.id, on: true, memo: S.chk.draft.trim() }); close(); };
+  if ($('chkoff')) $('chkoff').onclick = () => { addEvent({ type: 'flag', card: c.id, on: false, memo: '' }); close(); };
 }
 function showAnswer() { const S = SESSION; if (!S || S.shown) return; S.sec = elapsedSec(S); S.shown = true; viewSolve(); }
 // 記録して次のカードへ（× のカードは最後にもう1回）
@@ -775,6 +845,7 @@ document.addEventListener('keydown', e => {
   if (location.hash !== '#solve' || !SESSION || e.ctrlKey || e.metaKey || e.altKey) return;
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
   const S = SESSION, k = e.key.toLowerCase();
+  if (S.k) { if (kindKey(S, byId(S.queue[S.pos].id), k)) e.preventDefault(); return; }
   if (S.typing) {
     if (S.graded) { if (k === 'enter' || k === ' ') { e.preventDefault(); if (!S.busy) nextTyped(); } return; }
     if (k === 'enter' || k === ' ') { e.preventDefault(); typeKey('SPACE'); }
@@ -798,9 +869,9 @@ function viewCard(id) {
     <div class="row">${back}</div>
     <div class="qcard">
       <div class="meta">${esc(c.subject)} › ${esc(c.field)} ・ ${esc(c.id)}</div>
-      <div class="topic-name">${esc(c.topic)}</div>
-      <div class="q">${esc(c.question)}</div>
-      <ol class="items">${c.items.map(it => `<li>${esc(it.text)}${it.basis ? `<span class="basis">${esc(it.basis)}</span>` : ''}</li>`).join('')}</ol>
+      <div class="topic-name">${esc(c.topic)}${tierTag(c)}${stageTag(c, s)}</div>
+      ${c.question ? `<div class="q">${esc(c.question)}</div>` : ''}
+      ${isKind(c) ? kindAnswerHTML(c) : `<ol class="items">${c.items.map(it => `<li>${esc(it.text)}${it.basis ? `<span class="basis">${esc(it.basis)}</span>` : ''}</li>`).join('')}</ol>`}
       ${c.memo ? `<div class="memo">${esc(c.memo)}</div>` : ''}
         ${hanreiNote(c)}
     </div>
@@ -813,10 +884,10 @@ function viewCard(id) {
       <h3>日ごと（新しい順。○ が付くまでに × を押した回数）</h3>
       ${s.history.length ? `<div class="dates">${s.history.map(dayChip).join('')}</div>` : '<p class="muted">まだない</p>'}
     </div>
-    <h2>「直して」</h2>
+    <h2>チェック</h2>
     <div class="panel">
-      <label class="row"><input type="checkbox" id="flag" ${s.flag ? 'checked' : ''}> このカードを直してほしい</label>
-      <textarea id="memo" placeholder="どこを直すか（なくてもよい）">${esc(s.memo)}</textarea>
+      <label class="row"><input type="checkbox" id="flag" ${s.flag ? 'checked' : ''}> チェックを付ける（AI が見て直す）</label>
+      <textarea id="memo" placeholder="一言メモ（なくてもよい）">${esc(s.memo)}</textarea>
       <div class="row"><button id="saveflag">保存</button><span class="muted" id="flagmsg"></span></div>
     </div>
   `);
@@ -843,7 +914,7 @@ function viewList() {
     <div class="filters">
       <select id="fs"><option value="attn" ${LIST_FILTER.sort === 'attn' ? 'selected' : ''}>要注意の順</option><option value="file" ${LIST_FILTER.sort === 'file' ? 'selected' : ''}>分野の順</option></select>
       <select id="ff"><option value="">分野：すべて</option>${fields.map(f => `<option ${f === LIST_FILTER.field ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select>
-      <label><input type="checkbox" id="fflag" ${LIST_FILTER.flag ? 'checked' : ''}> 「直して」だけ</label>
+      <label><input type="checkbox" id="fflag" ${LIST_FILTER.flag ? 'checked' : ''}> チェックだけ</label>
       <span class="muted">${rows.length}枚</span>
     </div>
     <table>
@@ -853,7 +924,7 @@ function viewList() {
         return `<tr>
           <td>${scoreBadge(s)}</td>
           <td>${esc(c.subject)} › ${esc(c.field)}</td>
-          <td><a href="#card/${encodeURIComponent(c.id)}">${esc(c.topic)}</a>${s.flag ? ` <span class="flag">直して</span>` : ''}</td>
+          <td><a href="#card/${encodeURIComponent(c.id)}">${esc(c.topic)}</a>${s.flag ? ` <span class="flag">チェック</span>` : ''}</td>
           <td><div class="dates">${recentChips(s)}</div></td>
           <td>${s.history.length}</td>
         </tr>`;
@@ -914,7 +985,7 @@ function viewSettings() {
     await sync(); after();
   };
   document.getElementById('syncnow').onclick = async () => { document.getElementById('syncmsg').textContent = '同期中…'; await sync(); after(); };
-  document.getElementById('t1').onclick = () => { SE.correct(); bigMark('o'); };
+  document.getElementById('t1').onclick = () => markO();
   document.getElementById('t2').onclick = () => { SE.wrong(); bigMark('x'); };
   document.getElementById('t3').onclick = () => SE.tick();
   document.getElementById('t6').onclick = () => fadeOut(SE.check(), 0.6);

@@ -165,6 +165,15 @@ ul.topics li a { display: flex; align-items: center; gap: 8px; color: var(--text
 .fx .pop .clawd { display: block; width: 100%; height: auto; }
 .fx .pop .chara { display: block; width: 100%; height: auto; }
 .fx-x .pop .chara { animation: wobble .35s .15s ease-in-out 2; transform-origin: 50% 100%; }
+/* Clawd のドット絵はぼかさない */
+img.chara { image-rendering: pixelated; }
+/* ゲージ：○ が5つで大解放（2026-12-02） */
+.gauge { display: inline-flex; gap: 4px; }
+.gauge i { width: 16px; height: 10px; border-radius: 3px; background: var(--line); }
+.gauge i.on { background: linear-gradient(#ffe066, #ffb100); box-shadow: 0 0 6px #ffd23f; }
+.gauge.up i.on:last-of-type { animation: gpop .5s ease-out; }
+.gauge.full i { background: linear-gradient(90deg, #ff5f6d, #ffe066, #69db7c, #4dabf7, #9775fa); box-shadow: 0 0 10px #fff3b0; animation: gpop .5s ease-out 3; }
+@keyframes gpop { 50% { transform: scale(1.5); filter: brightness(1.6); } }
 /* ○ の短い演出（celebrate.js、Phaser）を重ねる層 */
 #celebrate { position: fixed; inset: 0; z-index: 55; pointer-events: none; }
 #celebrate canvas { pointer-events: none; }
@@ -228,7 +237,58 @@ body.kb-on main { padding-bottom: 300px; }
 .k.next, .k.giveup { font-size: 16px; font-weight: 700; }
 .k.next { background: var(--accent); border-color: var(--accent); color: var(--panel); }
 .k.giveup { color: var(--fix); }
-@media (prefers-reduced-motion: reduce) { .fx *, .shake { animation-duration: .01s !important; } }
+/* 新しい答え方（kinds.js。2026-12-03〜）：穴埋め・並べ替え・2段・グループ分け、段・札、チェック */
+.tier { font-size: 11px; font-weight: 700; border-radius: 6px; padding: 0 6px; margin-left: 6px; background: var(--side); color: var(--muted); white-space: nowrap; }
+.tier.t-土台 { background: var(--accent-soft); color: var(--accent); }
+.tier.t-仕上げ { background: var(--wait-soft); color: var(--wait); }
+.stg { font-size: 11px; border-radius: 6px; padding: 0 6px; margin-left: 6px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; font-weight: 400; }
+.stg.done { background: var(--ok-soft); color: var(--ok); border-color: var(--ok); }
+.fill { margin-top: 12px; font-size: 17px; line-height: 2.1; }
+.bk { display: inline-block; min-width: 3.2em; padding: 0 6px; margin: 0 2px; border-radius: 6px; text-align: center; line-height: 1.6; }
+.bk.shown { border-bottom: 1px dotted var(--muted); border-radius: 0; padding: 0; margin: 0; min-width: 0; }
+.bk.cur { border: 2px solid var(--accent); color: var(--accent); background: var(--accent-soft); font-weight: 700; animation: bkpulse 1.4s ease-in-out infinite; }
+.bk.todo { border: 1px dashed var(--line); color: var(--muted); }
+.bk.ok { background: var(--ok-soft); color: var(--ok); font-weight: 700; }
+.bk.ng { background: var(--fix-soft); color: var(--fix); font-weight: 700; }
+.bk.ng s { font-weight: 400; opacity: .75; }
+.bk sup { font-size: 10px; margin-left: 2px; color: var(--muted); }
+@keyframes bkpulse { 50% { box-shadow: 0 0 0 4px var(--accent-soft); } }
+.choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+.choices .ch { font-size: 16px; padding: 12px 8px; text-align: left; display: flex; align-items: center; gap: 8px; line-height: 1.4; }
+.kn { display: inline-grid; place-items: center; min-width: 1.4em; height: 1.4em; border-radius: 50%; background: var(--side); color: var(--muted); font-size: 12px; flex: none; }
+@media (hover: none) { .kn { display: none; } }
+.lead { margin-top: 14px; font-weight: 700; color: var(--accent); font-size: 14px; }
+.steps { display: flex; align-items: center; gap: 5px; justify-content: flex-end; font-size: 12px; color: var(--muted); }
+.steps i { width: 9px; height: 9px; border-radius: 50%; background: var(--line); }
+.steps i.on { background: var(--accent); }
+.case { margin-top: 8px; font-size: 17px; }
+.case.past { font-size: 14px; color: var(--muted); border-bottom: 1px dashed var(--line); padding-bottom: 8px; }
+.r1 { font-weight: 700; margin-top: 2px; }
+.r1.ok { color: var(--ok); } .r1.ng { color: var(--fix); }
+.slide-in { animation: slidein .35s cubic-bezier(.2,.8,.3,1); }
+@keyframes slidein { from { transform: translateX(40px); opacity: 0; } }
+.fuda-wrap { text-align: center; margin-top: 12px; }
+.fuda { display: inline-block; margin-top: 4px; padding: 10px 18px; border: 2px solid var(--accent); border-radius: 10px; background: var(--accent-soft); font-weight: 700; font-size: 18px; animation: slidein .3s ease-out; }
+.gboxes { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 14px; }
+.gbox { display: flex; flex-direction: column; align-items: stretch; gap: 4px; text-align: left; min-height: 90px; padding: 8px; border: 1.5px dashed var(--line); border-radius: 10px; background: var(--bg); }
+button.gbox:not(:disabled):active { background: var(--accent-soft); border-color: var(--accent); }
+button.gbox:disabled { opacity: 1; cursor: default; }
+.gname { font-weight: 700; font-size: 14px; display: flex; gap: 6px; align-items: center; }
+.gi { font-size: 13px; border-radius: 6px; padding: 2px 6px; }
+.gi.ok { background: var(--ok-soft); color: var(--ok); }
+.gi.ng { background: var(--fix-soft); color: var(--fix); }
+.gi small { display: block; font-size: 11px; color: var(--muted); }
+.sline { margin-top: 10px; min-height: 52px; padding: 8px; border: 1.5px solid var(--accent); border-radius: 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.spool { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
+.pc { font-size: 15px; padding: 6px 10px; }
+.pc.on { background: var(--accent-soft); border-color: var(--accent); }
+.sans { margin-top: 10px; font-size: 15px; padding: 8px 12px; border-radius: 8px; }
+.sans b { display: block; font-size: 12px; }
+.sans.ok { background: var(--ok-soft); } .sans.ng { background: var(--fix-soft); }
+.chk { margin-top: 14px; }
+.chk .chip small { display: inline; }
+.chk.open { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
+@media (prefers-reduced-motion: reduce) { .fx *, .shake, .slide-in, .fuda, .bk.cur { animation-duration: .01s !important; } }
 </style>
 </head>
 <body>
@@ -243,6 +303,7 @@ body.kb-on main { padding-bottom: 300px; }
 <main id="view"></main>
 <script src="stats.js"></script>
 <script src="typing.js"></script>
+<script src="kinds.js"></script>
 <script src="lib/phaser.min.js"></script>
 <script src="celebrate.js"></script>
 <script src="app.js"></script>
