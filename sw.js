@@ -1,6 +1,6 @@
 // 電波がなくても開けるように、画面とカードを取っておく。
 // 先にネットを見に行き、つながらないときだけ取っておいたものを使う（作り直しがすぐ反映されるように）。
-const CACHE = 'ankicard-v21';
+const CACHE = 'ankicard-v22';
 const SHELL = ['./', 'index.html', 'app.js', 'stats.js', 'typing.js', 'kinds.js', 'celebrate.js', 'lib/phaser.min.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-512.png',
   ...['sheet', ...Array.from({ length: 16 }, (_, i) => 'f' + String(i).padStart(2, '0'))].map(n => `img/clawd/${n}.png`)];
 self.addEventListener('install', e => {

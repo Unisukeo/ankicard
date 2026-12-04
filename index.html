@@ -75,6 +75,12 @@ button:disabled { opacity: .45; cursor: default; }
 .qcard { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; min-height: 140px; }
 .qcard .meta { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
 .qcard .q { font-size: 19px; font-weight: 700; }
+/* 問題と答えの境目をはっきり（2026-12-05）：問題は色のついた帯、答えはその下の白い面 */
+.qcard .qhead { position: relative; margin: -18px -18px 0; padding: 26px 18px 14px; background: var(--accent-soft); border-bottom: 2px solid var(--accent); border-radius: 13px 13px 0 0; }
+.qcard .qlabel, .qcard .alabel { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .1em; padding: 1px 8px; border-radius: 999px; }
+.qcard .qlabel { position: absolute; top: 6px; left: 14px; background: var(--accent); color: var(--panel); }
+.qcard .alabel { margin: 12px 0 8px; color: var(--accent); border: 1px solid var(--accent); }
+.qcard .qhead .ask { margin-top: 12px; }
 .qcard .n { color: var(--accent); font-weight: 700; margin-left: 4px; white-space: nowrap; }
 .retry-tag { background: var(--fix-soft); color: var(--fix); border-radius: 6px; padding: 0 6px; font-size: 12px; margin-left: 6px; }
 ol.items { margin: 14px 0 0; padding: 14px 0 0 1.6em; border-top: 1px dashed var(--line); }

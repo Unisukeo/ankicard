@@ -83,15 +83,15 @@ function kindInit(c, s) {
 }
 
 // ---------- 画面 ----------
-// [カードの中, カードの下のボタン]
+// [問題の帯に入れる問い, 答えの面, カードの下のボタン]（2026-12-05 問題と答えを分けた）
 function kindHTML(S, c) {
   const K = S.k;
-  let inner = '', bar = '';
-  if (K.type === 'fill') inner = fillHTML(K.F) + (K.done ? '' : choicesHTML(K.F));
+  let ask = '', inner = '', bar = '';
+  if (K.type === 'fill') { ask = fillHTML(K.F); inner = K.done ? '' : choicesHTML(K.F); }
   else if (K.type === 'sort') {
     const P = K.pieces;
-    inner = `<div class="lead">${esc(c.sort.lead || '札を正しい順に並べて文にする（いらない札もある）')}</div>
-      <div class="sline">${K.placed.length ? K.placed.map((i, n) => `<button class="pc on" data-unplace="${n}" data-se="none">${esc(P[i])}</button>`).join('') : '<span class="muted">下の札を押して並べる（並べた札を押すと戻る）</span>'}</div>
+    ask = `<div class="lead">${esc(c.sort.lead || '札を正しい順に並べて文にする（いらない札もある）')}</div>`;
+    inner = `<div class="sline">${K.placed.length ? K.placed.map((i, n) => `<button class="pc on" data-unplace="${n}" data-se="none">${esc(P[i])}</button>`).join('') : '<span class="muted">下の札を押して並べる（並べた札を押すと戻る）</span>'}</div>
       ${K.done ? `<div class="sans ${K.done.ok ? 'ok' : 'ng'}"><b>正しい文</b>${esc(c.sort.pieces.join(''))}</div>`
         : `<div class="spool">${P.map((x, i) => K.placed.includes(i) ? '' : `<button class="pc" data-place="${i}" data-se="none">${esc(x)}</button>`).join('')}</div>`}`;
     if (!K.done) bar = `<button class="primary big" id="kconfirm" style="margin-top:14px" ${K.placed.length ? '' : 'disabled'}>これで決める</button>`;
@@ -99,18 +99,19 @@ function kindHTML(S, c) {
     const dots = `<div class="steps"><i class="on"></i><i class="${K.step >= 2 ? 'on' : ''}"></i><span>${K.step}/2</span></div>`;
     const mark = a => (a === 'o' ? '○' : '×');
     if (K.step === 1) {
-      inner = `${dots}<div class="case">${esc(c.q1.text)}</div>`;
+      ask = `${dots}<div class="case">${esc(c.q1.text)}</div>`;
       bar = `<div class="answer-bar"><button class="o" data-ox="o" data-se="none">○<small>正しい</small></button><button class="x" data-ox="x" data-se="none">×<small>誤り</small></button></div>`;
     } else {
       const ok1 = K.s1 === c.q1.ans;
-      inner = `${dots}<div class="case past">${esc(c.q1.text)}<div class="r1 ${ok1 ? 'ok' : 'ng'}">${ok1 ? `${mark(c.q1.ans)} 正解` : `正しくは ${mark(c.q1.ans)}（${mark(K.s1)} を押した）`}</div></div>
-        <div class="slide-in"><div class="lead">理由は？</div>${fillHTML(K.F)}${K.done ? '' : choicesHTML(K.F)}</div>`;
+      ask = `${dots}<div class="case past">${esc(c.q1.text)}<div class="r1 ${ok1 ? 'ok' : 'ng'}">${ok1 ? `${mark(c.q1.ans)} 正解` : `正しくは ${mark(c.q1.ans)}（${mark(K.s1)} を押した）`}</div></div>
+        <div class="slide-in"><div class="lead">理由は？</div>${fillHTML(K.F)}</div>`;
+      inner = K.done ? '' : choicesHTML(K.F);
     }
   } else if (K.type === 'group') {
     const cur = K.order[K.pos];
     const placed = K.order.slice(0, K.pos);
-    inner = `${K.done ? '' : `<div class="fuda-wrap"><span class="muted">${K.pos + 1} / ${c.items.length}</span><div class="fuda" id="fuda">${esc(c.items[cur].text)}</div></div>`}
-      <div class="gboxes">${c.boxes.map((b, n) => `<button class="gbox" data-box="${n}" data-se="none" ${K.done ? 'disabled' : ''}>
+    ask = K.done ? '' : `<div class="fuda-wrap"><span class="muted">${K.pos + 1} / ${c.items.length}</span><div class="fuda" id="fuda">${esc(c.items[cur].text)}</div></div>`;
+    inner = `<div class="gboxes">${c.boxes.map((b, n) => `<button class="gbox" data-box="${n}" data-se="none" ${K.done ? 'disabled' : ''}>
         <span class="gname">${K.done ? '' : `<span class="kn">${n + 1}</span>`}${esc(b)}</span>
         ${placed.filter(i => c.items[i].box === n).map(i => `<span class="gi ${K.chosen[i] === n ? 'ok' : 'ng'}">${esc(c.items[i].text)}${K.chosen[i] === n ? '' : `<small>「${esc(c.boxes[K.chosen[i]])}」に入れた</small>`}</span>`).join('')}
       </button>`).join('')}</div>`;
@@ -120,7 +121,7 @@ function kindHTML(S, c) {
       + shushiHTML(c) + (c.memo ? `<div class="memo">${esc(c.memo)}</div>` : '') + hanreiNote(c);
     bar = `<div class="answer-bar"><button class="next" id="bn">次へ</button></div>`;
   }
-  return [inner, bar];
+  return [ask, inner, bar];
 }
 function kindBind(S, c) {
   const K = S.k;

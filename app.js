@@ -705,13 +705,16 @@ function viewSolve() {
   const head = `
     <div class="progress"><span>${esc(S.label)}</span>${comboHTML()}<span>のこり ${S.queue.length - S.pos}枚</span></div>
     <div class="qcard" id="qcard">
+      <div class="qhead"><span class="qlabel">問題</span>
       <div class="meta">${esc(c.subject)} › ${esc(c.field)} › <b>${esc(c.topic)}</b>${tierTag(c)}${stageTag(c, s)}${item.again ? '<span class="retry-tag">やり直し</span>' : ''}</div>
       ${c.question ? `<div class="q">${esc(c.question)}<span class="n">${n}</span></div>` : ''}
       <div class="dates" style="margin-top:8px">${s.solved ? recentChips(s) : '<span class="muted">はじめて</span>'}</div>`;
+  // 問題の帯を閉じて、答えの面を始める（答えの面が空のときは「答え」の札を出さない）
+  const split = (ask = '', ans = 'x') => `${ask ? `<div class="ask">${ask}</div>` : ''}</div>${ans ? '<div class="alabel">答え</div>' : ''}`;
   const foot = `${checkHTML(S, s)}<div class="subacts"><a href="#home" id="quit">やめる</a><a href="#card/${encodeURIComponent(c.id)}">このカードの記録</a></div>`;
   if (S.k) {
-    const [inner, bar] = kindHTML(S, c);
-    render(`${head}<div id="kind">${inner}</div></div>${bar}
+    const [ask, inner, bar] = kindHTML(S, c);
+    render(`${head}${split(ask, inner)}<div id="kind">${inner}</div></div>${bar}
       <div class="keys">${S.k.done ? '次へ … Enter' : '選ぶ … 1〜4 の数字 ・ ○× … O と X'}</div>
       ${foot}`, keepPos(S));
     kindBind(S, c); bindCheck(S, c, s);
@@ -720,7 +723,7 @@ function viewSolve() {
   }
   if (S.typing) {
     const g = S.graded;
-    render(`${head}
+    render(`${head}${split()}
         ${g ? `<div class="judge ${g.ok ? 'o' : 'x'}">${g.ok ? '○ 全部見つけた！' : `× ${S.giveup ? 'わからない' : 'ミスが4回'}・あと${c.items.length - S.game.order.length}つ`}${S.sec != null ? `<span class="muted" style="font-weight:400;font-size:13px;margin-left:8px">${S.sec}秒</span>` : ''}</div>
           ${itemsHTML(c, g.got)}${c.memo ? `<div class="memo">${esc(c.memo)}</div>` : ''}${hanreiNote(c)}`
         : `<div id="play">${playHTML(S, c)}</div>`}
@@ -739,8 +742,9 @@ function viewSolve() {
     document.getElementById('quit').onclick = () => { SESSION = null; };
     return;
   }
-  render(`${head}
+  render(`${head}${split('', '')}
       <div id="ans" ${S.shown ? '' : 'hidden'}>
+        <div class="alabel">答え</div>
         ${itemsHTML(c)}
         ${c.memo ? `<div class="memo">${esc(c.memo)}</div>` : ''}
         ${hanreiNote(c)}
