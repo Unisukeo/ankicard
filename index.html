@@ -260,8 +260,12 @@ body.kb-on main { padding-bottom: 300px; }
 .k.giveup { color: var(--fix); }
 /* 新しい答え方（kinds.js。2026-12-03〜）：穴埋め・並べ替え・2段・グループ分け、段・札、チェック */
 .tier { font-size: 11px; font-weight: 700; border-radius: 6px; padding: 0 6px; margin-left: 6px; background: var(--side); color: var(--muted); white-space: nowrap; }
-.tier.t-土台 { background: var(--accent-soft); color: var(--accent); }
-.tier.t-仕上げ { background: var(--wait-soft); color: var(--wait); }
+.tier.t-1 { background: var(--accent-soft); color: var(--accent); }
+.tier.t-3 { background: var(--wait-soft); color: var(--wait); }
+.cmeta { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 8px 0 4px; font-size: 13px; color: var(--muted); }
+.cmeta dt { font-weight: 700; }
+.cmeta dd { margin: 0; }
+.cmeta .tag { font-size: 11px; border: 1px solid var(--line); border-radius: 6px; padding: 0 5px; margin-left: 2px; white-space: nowrap; }
 .stg { font-size: 11px; border-radius: 6px; padding: 0 6px; margin-left: 6px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; font-weight: 400; }
 .stg.done { background: var(--ok-soft); color: var(--ok); border-color: var(--ok); }
 .fill { margin-top: 12px; font-size: 17px; line-height: 2.1; }

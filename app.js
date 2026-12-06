@@ -5,7 +5,7 @@
 // 記録はまずこのブラウザの中（localStorage）にため、裏で送る。解いている間は待たない。
 // 2026-11-24：復習の間隔はやめた。カードごと・日ごとの「○ が付くまでに × を押した回数」で並べる。
 
-const LOCAL_CARD_FILES = ['民法総則.json'];
+const LOCAL_CARD_FILES = ['民法総則_代理.json'];
 const LOCAL_CARD_DIR = '../data/cards/';
 const DEFAULT_REPO = 'Unisukeo/ankicard-data';
 const KEY_EVENTS = 'ankicard.events';
@@ -66,7 +66,10 @@ function cardsFromDecks(decks) {
   const all = [];
   for (const name of Object.keys(decks).sort()) {
     const deck = decks[name].deck;
-    for (const c of deck.cards || []) all.push(Object.assign({ deck: deck.deck, file: name }, c, { topic: c.topic || c.question }));
+    for (const c0 of deck.cards || []) {
+      const c = normCard(c0); // 古い名前のカードも新しい名前で読む（議題7。kinds.js）
+      all.push(Object.assign({ deck: deck.deck, file: name }, c, { title: c.title || c.question }));
+    }
   }
   return all;
 }
@@ -557,7 +560,7 @@ function dayChip(r) {
   return `<span class="d ${cls}" title="${r.d}">${md(r.d)} ${txt}</span>`;
 }
 function recentChips(s) { return s.recent.length ? s.recent.map(dayChip).join('') : '<span class="muted">まだ</span>'; }
-function scoreBadge(s) { return s.solved ? `<span class="score ${s.score ? 'hot' : ''}" title="最近3日の × の合計">×${s.score}</span>` : '<span class="score new">新</span>'; }
+function scoreBadge(s) { return s.solved ? `<span class="score ${s.score ? 'hot' : ''}" title="エラー（最近3日の × の合計）">×${s.score}</span>` : '<span class="score new">新</span>'; }
 // 科目 → 分野 → カード の入れ子
 function tree() {
   const m = new Map();
@@ -592,17 +595,17 @@ function viewHome() {
       <div class="count"><b>${doneToday}</b><span>今日 ○</span></div>
     </div>
     <button class="primary big" id="attn" data-se="big" ${solved.length ? '' : 'disabled'}>要注意の順に解く<small>${Math.min(set.perSession, solved.length)}枚</small></button>
-    ${top.length ? `<div class="toplist">${top.map(c => `<a href="#card/${encodeURIComponent(c.id)}">${scoreBadge(st[c.id])}<span class="tp">${esc(c.topic)}</span></a>`).join('')}</div>` : ''}
+    ${top.length ? `<div class="toplist">${top.map(c => `<a href="#card/${encodeURIComponent(c.id)}">${scoreBadge(st[c.id])}<span class="tp">${esc(c.title)}</span></a>`).join('')}</div>` : ''}
     <button class="big" id="fresh" data-se="big" ${fresh.length ? '' : 'disabled'} style="margin-top:10px">まだ解いていないのを解く<small>${Math.min(set.perSession, fresh.length)}枚</small></button>
     <h2>分野から選ぶ</h2>
     ${fieldTree(st)}
-    ${flagged.length ? `<button class="chip" id="flagged" data-se="big" style="margin-top:4px">チェックを付けたカードを解く<small>${flagged.length}</small></button>` : ''}
+    ${flagged.length ? `<button class="chip" id="flagged" data-se="big" style="margin-top:4px">フラグを立てたカードを解く<small>${flagged.length}</small></button>` : ''}
     <p class="muted">カード ${CARDS.length}枚 ・ 1回に ${set.perSession}枚まで ・ 今日 ${md(today())}</p>
   `);
   document.getElementById('attn').onclick = () => startSession('要注意の順', solved.slice(0, set.perSession));
   document.getElementById('fresh').onclick = () => startSession('まだ解いていない', fresh.slice(0, set.perSession));
   const fb = document.getElementById('flagged');
-  if (fb) fb.onclick = () => startSession('チェック', flagged.sort(byAttention(st)));
+  if (fb) fb.onclick = () => startSession('フラグ', flagged.sort(byAttention(st)));
   bindTreeToggles();
 }
 function greeting(hot, fresh, done) {
@@ -628,7 +631,7 @@ function fieldTree(st) {
         const sorted = cards.slice().sort(byAttention(st));
         return `<details class="fld" data-key="${esc(fkey)}" ${OPEN.has(fkey) ? 'open' : ''}>
           <summary><span class="nm">${esc(field)}</span><span class="muted">${cards.length}</span>${fsum ? `<span class="score hot">×${fsum}</span>` : ''}</summary>
-          <ul class="topics">${sorted.map(c => `<li><a href="#card/${encodeURIComponent(c.id)}">${scoreBadge(st[c.id])}<span class="tp">${esc(c.topic)}</span></a><div class="dates">${recentChips(st[c.id])}</div></li>`).join('')}</ul>
+          <ul class="topics">${sorted.map(c => `<li><a href="#card/${encodeURIComponent(c.id)}">${scoreBadge(st[c.id])}<span class="tp">${esc(c.title)}</span></a><div class="dates">${recentChips(st[c.id])}</div></li>`).join('')}</ul>
           <button class="solve-field" data-se="big" data-subject="${esc(subj)}" data-field="${esc(field)}">「${esc(field)}」を解く（${cards.length}枚）</button>
         </details>`;
       }).join('')}
@@ -663,7 +666,7 @@ function beginCard(S) {
   S.shown = false; S.sec = null; S.t0 = performance.now(); S.hidAt = null;
   S.k = isKind(c) ? kindInit(c, state()[c.id]) : null; // 新しい答え方（kinds.js）
   S.typing = !S.k && !!(c && typeable(c));
-  S.chk = null; // チェックの欄（開いているか・書きかけのメモ）
+  S.chk = null; // フラグの欄（開いているか・書きかけのメモ）
   S.fresh = true; // 新しいカード：出すときは上に戻す（同じカードを出し直すときは、見ている位置のまま）
   S.game = S.typing ? newGame(c) : null;
   S.graded = null; S.self = false; S.giveup = false; S.flash = null;
@@ -706,8 +709,8 @@ function viewSolve() {
     <div class="progress"><span>${esc(S.label)}</span>${comboHTML()}<span>のこり ${S.queue.length - S.pos}枚</span></div>
     <div class="qcard" id="qcard">
       <div class="qhead"><span class="qlabel">問題</span>
-      <div class="meta">${esc(c.subject)} › ${esc(c.field)} › <b>${esc(c.topic)}</b>${tierTag(c)}${stageTag(c, s)}${item.again ? '<span class="retry-tag">やり直し</span>' : ''}</div>
-      ${c.question ? `<div class="q">${esc(c.question)}<span class="n">${n}</span></div>` : ''}
+      <div class="meta">${esc(c.subject)} › ${esc(c.field)} › <b>${esc(c.title)}</b>${tierTag(c)}${stageTag(c, s)}${item.again ? '<span class="retry-tag">やり直し</span>' : ''}</div>
+      ${qText(c) ? `<div class="q">${esc(qText(c))}<span class="n">${n}</span></div>` : ''}
       <div class="dates" style="margin-top:8px">${s.solved ? recentChips(s) : '<span class="muted">はじめて</span>'}</div>`;
   // 問題の帯を閉じて、答えの面を始める（答えの面が空のときは「答え」の札を出さない）
   const split = (ask = '', ans = 'x') => `${ask ? `<div class="ask">${ask}</div>` : ''}</div>${ans ? '<div class="alabel">答え</div>' : ''}`;
@@ -725,7 +728,7 @@ function viewSolve() {
     const g = S.graded;
     render(`${head}${split()}
         ${g ? `<div class="judge ${g.ok ? 'o' : 'x'}">${g.ok ? '○ 全部見つけた！' : `× ${S.giveup ? 'わからない' : 'ミスが4回'}・あと${c.items.length - S.game.order.length}つ`}${S.sec != null ? `<span class="muted" style="font-weight:400;font-size:13px;margin-left:8px">${S.sec}秒</span>` : ''}</div>
-          ${itemsHTML(c, g.got)}${c.memo ? `<div class="memo">${esc(c.memo)}</div>` : ''}${hanreiNote(c)}`
+          ${itemsHTML(c, g.got)}${noteHTML(c)}${hanreiNote(c)}`
         : `<div id="play">${playHTML(S, c)}</div>`}
       </div>
       ${g ? `<div class="answer-bar"><button class="next" id="bn">次へ</button>${g.ok ? '' : '<button class="self" id="bs" data-se="none">合ってた<small>○ にする</small></button>'}</div>
@@ -746,7 +749,7 @@ function viewSolve() {
       <div id="ans" ${S.shown ? '' : 'hidden'}>
         <div class="alabel">答え</div>
         ${itemsHTML(c)}
-        ${c.memo ? `<div class="memo">${esc(c.memo)}</div>` : ''}
+        ${noteHTML(c)}
         ${hanreiNote(c)}
       </div>
     </div>
@@ -767,21 +770,35 @@ function viewSolve() {
   document.getElementById('quit').onclick = () => { SESSION = null; };
 }
 function keepPos(S) { const keep = !S.fresh; S.fresh = false; return keep; }
-// 段・札
-function tierTag(c) { return c.tier ? `<span class="tier t-${esc(c.tier)}">${esc(c.tier)}</span>` : ''; }
+// グループ分けの問いはカードの本文（text）、前の形（まとめ型）は question
+function qText(c) { return c.question || (c.type === 'グループ分け' ? c.text : ''); }
+// カードの記録の画面に出すメタデータ：種別・クラスタ・出典（議題7）
+function metaHTML(c) {
+  const src = c.source || {};
+  const where = [src.book, src.place].filter(Boolean).join(' ');
+  const q = [src.q, src.count ? `出題${src.count}回` : ''].filter(Boolean).join('・');
+  const rows = [
+    c.kind ? `<dt>種別</dt><dd>${esc(c.kind)}</dd>` : '',
+    c.cluster ? `<dt>クラスタ</dt><dd>${esc(c.cluster)}</dd>` : '',
+    (where || q) ? `<dt>出典</dt><dd>${esc(where)}${q ? `<br>${esc(q)}` : ''}${(src.tags || []).map(t => ` <span class="tag">${esc(t)}</span>`).join('')}</dd>` : '',
+  ].join('');
+  return rows ? `<dl class="cmeta">${rows}</dl>` : '';
+}
+// ティア・フェーズ・チェイン・マスター（議題7）
+function tierTag(c) { return c.tier ? `<span class="tier t-${esc(c.tier)}" title="ティア${esc(c.tier)}（1がいちばん先に覚える）">ティア${esc(c.tier)}</span>` : ''; }
 function stageTag(c, s) {
   if (!isKind(c)) return '';
   const max = maxStage(c);
-  if (s.mastered) return '<span class="stg done">覚えた</span>';
-  return `<span class="stg" title="続けて ${STAGE_UP}回 ○ で次の段">${max > 1 ? `穴 ${s.stage}/${max}段 ・ ` : ''}続けて○ ${s.streak}/${STAGE_UP}</span>`;
+  if (s.mastered) return '<span class="stg done">マスター</span>';
+  return `<span class="stg" title="チェイン（続けて ○）が ${STAGE_UP} で次のフェーズ">${max > 1 ? `フェーズ ${s.stage}/${max} ・ ` : ''}チェイン ${s.streak}/${STAGE_UP}</span>`;
 }
-// チェック（解きながら付ける。一言メモつき。記録は type:'flag'。2026-12-03〜）
+// 要修正フラグ（ふだんは「フラグ」。解きながら立てる。一言メモつき。記録は type:'flag'。2026-12-03〜、名前は 12/7）
 function checkHTML(S, s) {
   if (S.chk && S.chk.open) {
     return `<div class="chk open"><textarea id="chkmemo" placeholder="一言メモ（なくてもよい）。例：選択肢が簡単すぎる">${esc(S.chk.draft)}</textarea>
-      <div class="row"><button class="primary" id="chksave" data-se="big">チェックを付ける</button>${s.flag ? '<button id="chkoff">チェックを外す</button>' : ''}<button id="chkcancel">やめる</button></div></div>`;
+      <div class="row"><button class="primary" id="chksave" data-se="big">フラグを立てる</button>${s.flag ? '<button id="chkoff">フラグを外す</button>' : ''}<button id="chkcancel">やめる</button></div></div>`;
   }
-  return `<div class="chk"><button class="chip ${s.flag ? 'sel' : ''}" id="chkopen">${s.flag ? '✓ チェック済み' : '✓ チェック'}${s.flag && s.memo ? `<small>${esc(s.memo)}</small>` : ''}</button></div>`;
+  return `<div class="chk"><button class="chip ${s.flag ? 'sel' : ''}" id="chkopen">${s.flag ? '🚩 フラグあり' : '🚩 要修正フラグ'}${s.flag && s.memo ? `<small>${esc(s.memo)}</small>` : ''}</button></div>`;
 }
 function bindCheck(S, c, s) {
   const $ = id => document.getElementById(id);
@@ -918,24 +935,25 @@ function viewCard(id) {
     <div class="row">${back}</div>
     <div class="qcard">
       <div class="meta">${esc(c.subject)} › ${esc(c.field)} ・ ${esc(c.id)}</div>
-      <div class="topic-name">${esc(c.topic)}${tierTag(c)}${stageTag(c, s)}</div>
-      ${c.question ? `<div class="q">${esc(c.question)}</div>` : ''}
+      <div class="topic-name">${esc(c.title)}${tierTag(c)}${stageTag(c, s)}</div>
+      ${metaHTML(c)}
+      ${qText(c) ? `<div class="q">${esc(qText(c))}</div>` : ''}
       ${isKind(c) ? kindAnswerHTML(c) : `<ol class="items">${c.items.map(it => `<li>${esc(it.text)}${it.basis ? `<span class="basis">${esc(it.basis)}</span>` : ''}</li>`).join('')}</ol>`}
-      ${c.memo ? `<div class="memo">${esc(c.memo)}</div>` : ''}
+      ${noteHTML(c)}
         ${hanreiNote(c)}
     </div>
     <h2>記録</h2>
     <div class="panel">
       <dl class="kv">
-        <dt>最近3日の ×</dt><dd>${s.solved ? `${s.score}回` : 'まだ解いていない'}</dd>
+        <dt>エラー（最近3日の ×）</dt><dd>${s.solved ? `${s.score}回` : 'まだ解いていない'}</dd>
         <dt>解いた日</dt><dd>${s.history.length}日</dd>
       </dl>
       <h3>日ごと（新しい順。○ が付くまでに × を押した回数）</h3>
       ${s.history.length ? `<div class="dates">${s.history.map(dayChip).join('')}</div>` : '<p class="muted">まだない</p>'}
     </div>
-    <h2>チェック</h2>
+    <h2>要修正フラグ</h2>
     <div class="panel">
-      <label class="row"><input type="checkbox" id="flag" ${s.flag ? 'checked' : ''}> チェックを付ける（AI が見て直す）</label>
+      <label class="row"><input type="checkbox" id="flag" ${s.flag ? 'checked' : ''}> フラグを立てる（AI が見て直す）</label>
       <textarea id="memo" placeholder="一言メモ（なくてもよい）">${esc(s.memo)}</textarea>
       <div class="row"><button id="saveflag">保存</button><span class="muted" id="flagmsg"></span></div>
     </div>
@@ -963,7 +981,7 @@ function viewList() {
     <div class="filters">
       <select id="fs"><option value="attn" ${LIST_FILTER.sort === 'attn' ? 'selected' : ''}>要注意の順</option><option value="file" ${LIST_FILTER.sort === 'file' ? 'selected' : ''}>分野の順</option></select>
       <select id="ff"><option value="">分野：すべて</option>${fields.map(f => `<option ${f === LIST_FILTER.field ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select>
-      <label><input type="checkbox" id="fflag" ${LIST_FILTER.flag ? 'checked' : ''}> チェックだけ</label>
+      <label><input type="checkbox" id="fflag" ${LIST_FILTER.flag ? 'checked' : ''}> フラグだけ</label>
       <span class="muted">${rows.length}枚</span>
     </div>
     <table>
@@ -973,7 +991,7 @@ function viewList() {
         return `<tr>
           <td>${scoreBadge(s)}</td>
           <td>${esc(c.subject)} › ${esc(c.field)}</td>
-          <td><a href="#card/${encodeURIComponent(c.id)}">${esc(c.topic)}</a>${s.flag ? ` <span class="flag">チェック</span>` : ''}</td>
+          <td><a href="#card/${encodeURIComponent(c.id)}">${esc(c.title)}</a>${s.flag ? ` <span class="flag">🚩</span>` : ''}</td>
           <td><div class="dates">${recentChips(s)}</div></td>
           <td>${s.history.length}</td>
         </tr>`;
