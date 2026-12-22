@@ -4,7 +4,9 @@
 //   関係：言いかえ・同じ考え方・くらべる・続き・例外・事例
 
 let MAPS = []; // [{ subject, field, flow, issues }]
-const MAP = { field: '', unit: '', points: false };
+const MAP = Object.assign({ field: '', unit: '', points: false, y: 0 }, loadMap()); // 最後に見ていた単元を覚えておく
+function loadMap() { try { return JSON.parse(localStorage.getItem('ankicard.map')) || {}; } catch { return {}; } }
+const saveMap = () => localStorage.setItem('ankicard.map', JSON.stringify({ field: MAP.field, unit: MAP.unit }));
 const mapOf = c => MAPS.find(m => m.subject === c.subject && m.field === c.field);
 const issueCards = (m, name) => CARDS.filter(c => c.subject === m.subject && c.field === m.field && c.issue === name);
 const markOf = s => (!s.solved ? ['new', '–', 'まだ'] : s.history[0].x ? ['x', '×', '最近まちがえた'] : ['o', '○', '最近まちがえていない']);
@@ -31,12 +33,13 @@ function relatedHTML(c, open) {
 }
 const compareHTML = is => (is.compare.length ? `<div class="cmp">くらべる論点 ${is.compare.map(n => `<a href="#map/${encodeURIComponent(n)}">${esc(n)}</a>`).join('')}</div>` : '');
 
-function viewMap(jump) {
-  setNav('list');
-  if (!MAPS.length) return viewList();
+// ホーム（2026-12-22〜。論点の階層をふだんから見る）。jump は論点の名前。back はほかの画面から来たとき
+function viewMap(jump, back) {
+  setNav('home');
   const m = MAPS.find(x => x.field === MAP.field) || MAPS[0];
   const hit = jump && m.issues.find(i => i.name === jump);
   if (hit) MAP.unit = hit.unit;
+  const set = settings();
   const units = m.flow.flatMap(f => f.units);
   if (!units.includes(MAP.unit)) MAP.unit = units[0];
   const st = state();
@@ -47,10 +50,18 @@ function viewMap(jump) {
     return `<span class="pbar" role="img" aria-label="○ ${n.o}、× ${n.x}、まだ ${cs.length - n.o - n.x}"><i class="o" style="width:${100 * n.o / cs.length}%"></i><i class="x" style="width:${100 * n.x / cs.length}%"></i></span>`;
   };
   const cur = inUnit(MAP.unit);
+  saveMap();
+  const solved = CARDS.filter(c => st[c.id].solved).sort(byAttention(st)), fresh = CARDS.filter(c => !st[c.id].solved);
+  const hot = solved.filter(c => st[c.id].score > 0).length;
+  const flagged = CARDS.filter(c => st[c.id].flag);
   render(`
-    <div class="filters"><div class="seg"><button class="sel">つながり</button><button id="totable">表</button></div>
+    <div class="today">
+      <button class="primary" id="attn" data-se="big" ${solved.length ? '' : 'disabled'}>要注意の順<small>× ${hot}枚</small></button>
+      <button id="fresh" data-se="big" ${fresh.length ? '' : 'disabled'}>まだのを解く<small>のこり ${fresh.length}枚</small></button>
+      <a class="btn" href="#pick">単元を選ぶ<small>いくつでも</small></a>
+    </div>
+    <div class="where"><span class="muted">${esc(m.subject)} ›</span>
       ${MAPS.length > 1 ? `<select id="mf">${MAPS.map(x => `<option ${x === m ? 'selected' : ''}>${esc(x.field)}</option>`).join('')}</select>` : `<b>${esc(m.field)}</b>`}</div>
-    <p class="muted">上から下へ、話が進む順。単元を押すと、中の問題が下に出る。</p>
     <div class="flow">${m.flow.map(f => `<section><h3>${esc(f.step)}</h3><div class="us">${f.units.map(u => {
       const cs = inUnit(u);
       return `<button data-unit="${esc(u)}" class="${u === MAP.unit ? 'sel' : ''}" aria-pressed="${u === MAP.unit}"><b>${esc(u)}</b><span class="muted">${cs.length}問</span>${bar(cs)}</button>`;
@@ -62,12 +73,19 @@ function viewMap(jump) {
       return `<section class="iss" data-issue="${esc(i.name)}"><div class="ih"><h3>${esc(i.name)}</h3><button data-solve="${esc(i.name)}" data-se="big">解く（${cs.length}）</button></div>
         ${MAP.points ? `<p class="pt">${esc(i.point)}</p>` : ''}${treeHTML(cs, st)}${compareHTML(i)}</section>`;
     }).join('')}
+    ${flagged.length ? `<button class="chip" id="flagged" data-se="big">フラグを立てたカードを解く<small>${flagged.length}</small></button>` : ''}
+    ${CARDS.some(c => !c.issue) ? `<h2>つながりを付けていないカード</h2>${fieldTree(st, c => !c.issue)}` : ''}
   `, true);
-  document.getElementById('totable').onclick = () => { location.hash = 'table'; };
+  document.getElementById('attn').onclick = () => startSession('要注意の順', solved.slice(0, set.perSession));
+  document.getElementById('fresh').onclick = () => startSession('まだ解いていない', fresh.slice(0, set.perSession));
+  const fb = document.getElementById('flagged');
+  if (fb) fb.onclick = () => startSession('フラグ', flagged.sort(byAttention(st)));
+  bindTreeToggles();
+  if (back && !hit) window.scrollTo(0, MAP.y); // カードや問題から戻ったら、見ていた場所へ
   const mf = document.getElementById('mf');
   if (mf) mf.onchange = e => { MAP.field = e.target.value; MAP.unit = ''; viewMap(); };
   const to = el => el && window.scrollTo({ top: el.getBoundingClientRect().top + scrollY - 60 });
-  $view.querySelectorAll('[data-unit]').forEach(b => b.onclick = () => { MAP.unit = b.dataset.unit; if (location.hash !== '#list') history.replaceState(null, '', '#list'); viewMap(); to(document.getElementById('uh')); });
+  $view.querySelectorAll('[data-unit]').forEach(b => b.onclick = () => { MAP.unit = b.dataset.unit; if (location.hash.startsWith('#map/')) history.replaceState(null, '', '#home'); viewMap(); to(document.getElementById('uh')); });
   $view.querySelectorAll('[data-solve]').forEach(b => b.onclick = () => startSession(b.dataset.solve, issueCards(m, b.dataset.solve)));
   document.getElementById('mpts').onchange = e => { MAP.points = e.target.checked; viewMap(jump); };
   document.getElementById('solveunit').onclick = () => startSession(MAP.unit, cur);

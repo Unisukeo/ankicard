@@ -564,9 +564,9 @@ function dayChip(r) {
 function recentChips(s) { return s.recent.length ? s.recent.map(dayChip).join('') : '<span class="muted">まだ</span>'; }
 function scoreBadge(s) { return s.solved ? `<span class="score ${s.score ? 'hot' : ''}" title="エラー（最近3日の × の合計）">×${s.score}</span>` : '<span class="score new">新</span>'; }
 // 科目 → 分野 → カード の入れ子
-function tree() {
+function tree(only = () => true) {
   const m = new Map();
-  for (const c of CARDS) {
+  for (const c of CARDS.filter(only)) {
     const s = c.subject || '（科目なし）';
     if (!m.has(s)) m.set(s, new Map());
     const f = m.get(s);
@@ -579,6 +579,7 @@ function tree() {
 // ---------- ホーム ----------
 function viewHome() {
   setNav('home');
+  if (!LOAD_ERROR && MAPS.length) return viewMap(null, true); // つながりの地図がホーム。なければ前のホーム
   if (LOAD_ERROR === 'NEED_TOKEN') return render(`<div class="panel"><b>はじめに</b><p>カードは非公開のリポジトリにあるので、合い鍵が要る。<a href="#settings">設定</a>の「合い鍵」に入れて「保存して同期」を押してね。</p></div>`);
   if (LOAD_ERROR) return render(`<div class="err">カードが読めなかった：${esc(LOAD_ERROR)}</div>`);
   if (!CARDS.length) return render(`<div class="panel">${online() ? (SYNC.state === 'busy' || SYNC.state === 'idle' ? 'カードを読み込み中…' : `カードが読めなかった：${esc(SYNC.msg || 'cards/ にカードがない')}<br><a href="#settings">設定</a>で合い鍵を確かめて`) : 'カードがない'}</div>`);
@@ -600,7 +601,6 @@ function viewHome() {
     ${top.length ? `<div class="toplist">${top.map(c => `<a href="#card/${encodeURIComponent(c.id)}">${scoreBadge(st[c.id])}<span class="tp">${esc(c.title)}</span></a>`).join('')}</div>` : ''}
     <button class="big" id="fresh" data-se="big" ${fresh.length ? '' : 'disabled'} style="margin-top:10px">まだ解いていないのを解く<small>${Math.min(set.perSession, fresh.length)}枚</small></button>
     <a class="btn big pick-open" href="#pick" data-se="big">単元を選んで解く<small>いくつでも選べる</small></a>
-    ${MAPS.length ? '<a class="btn big pick-open" href="#list">問題のつながりを見る<small>単元の流れと、問題どうしの関係</small></a>' : ''}
     <h2>分野から選ぶ</h2>
     ${fieldTree(st)}
     ${flagged.length ? `<button class="chip" id="flagged" data-se="big" style="margin-top:4px">フラグを立てたカードを解く<small>${flagged.length}</small></button>` : ''}
@@ -621,8 +621,8 @@ function greeting(hot, fresh, done) {
 }
 // 科目を開くと分野が並び、分野を開くと論点（カード）が並ぶ
 const OPEN = new Set(loadJSON('ankicard.open', []));
-function fieldTree(st) {
-  const t = tree();
+function fieldTree(st, only) {
+  const t = tree(only);
   return `<div class="tree">${[...t].map(([subj, fields]) => {
     const all = [...fields.values()].flat();
     const sum = all.reduce((n, c) => n + st[c.id].score, 0);
@@ -1061,7 +1061,6 @@ function viewList() {
   if (LIST_FILTER.sort === 'attn') rows = rows.slice().sort(byAttention(st));
   render(`
     <div class="filters">
-      ${MAPS.length ? '<div class="seg"><button id="tomap">つながり</button><button class="sel">表</button></div>' : ''}
       <select id="fs"><option value="attn" ${LIST_FILTER.sort === 'attn' ? 'selected' : ''}>要注意の順</option><option value="file" ${LIST_FILTER.sort === 'file' ? 'selected' : ''}>分野の順</option></select>
       <select id="ff"><option value="">分野：すべて</option>${fields.map(f => `<option ${f === LIST_FILTER.field ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select>
       <label><input type="checkbox" id="fflag" ${LIST_FILTER.flag ? 'checked' : ''}> フラグだけ</label>
@@ -1081,8 +1080,6 @@ function viewList() {
       }).join('')}</tbody>
     </table>
   `);
-  const tm = document.getElementById('tomap');
-  if (tm) tm.onclick = () => { location.hash = 'list'; };
   document.getElementById('fs').onchange = e => { LIST_FILTER.sort = e.target.value; viewList(); };
   document.getElementById('ff').onchange = e => { LIST_FILTER.field = e.target.value; viewList(); };
   document.getElementById('fflag').onchange = e => { LIST_FILTER.flag = e.target.checked; viewList(); };
@@ -1167,15 +1164,15 @@ function route() {
   const h = decodeURIComponent(location.hash.slice(1));
   if (h === 'solve') return viewSolve();
   if (h.startsWith('card/')) return viewCard(h.slice(5));
-  if (h === 'list') return viewMap(); // つながりの地図がなければ表
+  if (h === 'list') return viewList();
   if (h.startsWith('map/')) return viewMap(h.slice(4));
-  if (h === 'table') return viewList();
   if (h === 'pick') return viewPick();
   if (h === 'settings') return viewSettings();
   if (SESSION && h === 'home') SESSION = null;
   return viewHome();
 }
 window.addEventListener('hashchange', route);
+window.addEventListener('scroll', () => { if (document.querySelector('.flow')) MAP.y = scrollY; }, { passive: true }); // 戻ったとき用
 
 (async () => {
   if (TODAY_OVERRIDE) document.getElementById('banner').innerHTML = `<div class="banner">試しの日付：${esc(today())}（?today= を外すと今日に戻る）</div>`;
@@ -1188,7 +1185,7 @@ window.addEventListener('hashchange', route);
     await sync();
     loadSE(); // 音は合い鍵で非公開のリポジトリから（取っておいたものがあれば、それを使う）
     const h = location.hash;
-    if (!SESSION && (h === '' || h === '#home' || h === '#list' || h === '#table')) route(); // 新しいカード・記録で出し直す
+    if (!SESSION && (h === '' || h === '#home' || h === '#list')) route(); // 新しいカード・記録で出し直す
   }
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
