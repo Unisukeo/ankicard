@@ -29,21 +29,36 @@ function relatedHTML(c, open) {
   if (!m) return '';
   const cards = issueCards(m, c.issue), is = m.issues.find(i => i.name === c.issue);
   if (cards.length < 2 && !is.compare.length) return '';
-  return `<details class="rels" ${open ? 'open' : ''}><summary>つながる問題：${esc(c.issue)}（${cards.length}問）</summary>${treeHTML(cards, state(), c.id)}${compareHTML(is)}</details>`;
+  return `<details class="rels" ${open ? 'open' : ''}><summary>つながる問題：${esc(c.issue)}（${cards.length}問）</summary>${treeHTML(cards, state(), c.id)}${compareHTML(is, m)}</details>`;
 }
-const compareHTML = is => (is.compare.length ? `<div class="cmp">くらべる論点 ${is.compare.map(n => `<a href="#map/${encodeURIComponent(n)}">${esc(n)}</a>`).join('')}</div>` : '');
+// 論点の呼び方は「章›論点」。章を書いていなければ同じ章（m）の論点
+const placeOf = m => m.place || m.field.replace(/（.*）$/, '');
+function findIssue(name, m) {
+  const i = name.indexOf('›');
+  const map = i < 0 ? m : MAPS.find(x => placeOf(x) === name.slice(0, i));
+  const issue = map && map.issues.find(x => x.name === name.slice(i + 1));
+  return issue ? { map, issue } : null;
+}
+function compareHTML(is, m) {
+  const to = is.compare.map(n => findIssue(n, m)).filter(Boolean); // まだない章の論点は出さない
+  const links = (label, a) => (a.length ? `<div class="cmp">${label} ${a.map(t => `<a href="#map/${encodeURIComponent(placeOf(t.map) + '›' + t.issue.name)}">${t.map === m ? '' : `<small>${esc(placeOf(t.map))} ›</small> `}${esc(t.issue.name)}</a>`).join('')}</div>` : '');
+  return links('くらべる論点', to.filter(t => t.map === m)) + links('ほかの章では', to.filter(t => t.map !== m));
+}
 
 // ホーム（2026-12-22〜。論点の階層をふだんから見る）。jump は論点の名前。back はほかの画面から来たとき
 function viewMap(jump, back) {
   setNav('home');
-  const m = MAPS.find(x => x.field === MAP.field) || MAPS[0];
-  const hit = jump && m.issues.find(i => i.name === jump);
+  const at = jump && findIssue(jump, MAPS.find(x => x.field === MAP.field) || MAPS[0]);
+  const m = at ? at.map : MAPS.find(x => x.field === MAP.field) || MAPS[0];
+  const hit = at && at.issue;
+  MAP.field = m.field;
   if (hit) MAP.unit = hit.unit;
   const set = settings();
   const units = m.flow.flatMap(f => f.units);
   if (!units.includes(MAP.unit)) MAP.unit = units[0];
   const st = state();
-  const inUnit = u => CARDS.filter(c => c.subject === m.subject && c.field === m.field && c.cluster === u);
+  const inMap = x => CARDS.filter(c => c.subject === x.subject && c.field === x.field);
+  const inUnit = u => inMap(m).filter(c => c.cluster === u);
   const bar = cs => {
     const n = { o: 0, x: 0 };
     cs.forEach(c => { const k = markOf(st[c.id])[0]; if (k !== 'new') n[k]++; });
@@ -61,7 +76,9 @@ function viewMap(jump, back) {
       <a class="btn" href="#pick">単元を選ぶ<small>いくつでも</small></a>
     </div>
     <div class="where"><span class="muted">${esc(m.subject)} ›</span>
-      ${MAPS.length > 1 ? `<select id="mf">${MAPS.map(x => `<option ${x === m ? 'selected' : ''}>${esc(x.field)}</option>`).join('')}</select>` : `<b>${esc(m.field)}</b>`}</div>
+<b>${esc(m.field)}</b></div>
+    ${MAPS.length > 1 ? `<nav class="chs" aria-label="章">${MAPS.map(x => `<button data-map="${esc(x.field)}" class="${x === m ? 'sel' : ''}" aria-pressed="${x === m}"><b>${esc(placeOf(x))}</b><span class="muted">${inMap(x).length}問</span>${bar(inMap(x))}</button>`).join('<i aria-hidden="true">→</i>')}</nav>` : ''}
+    ${m.intro ? `<p class="muted">${esc(m.intro)}</p>` : ''}
     <div class="flow">${m.flow.map(f => `<section><h3>${esc(f.step)}</h3><div class="us">${f.units.map(u => {
       const cs = inUnit(u);
       return `<button data-unit="${esc(u)}" class="${u === MAP.unit ? 'sel' : ''}" aria-pressed="${u === MAP.unit}"><b>${esc(u)}</b><span class="muted">${cs.length}問</span>${bar(cs)}</button>`;
@@ -71,7 +88,7 @@ function viewMap(jump, back) {
     ${m.issues.filter(i => i.unit === MAP.unit).map(i => {
       const cs = issueCards(m, i.name);
       return `<section class="iss" data-issue="${esc(i.name)}"><div class="ih"><h3>${esc(i.name)}</h3><button data-solve="${esc(i.name)}" data-se="big">解く（${cs.length}）</button></div>
-        ${MAP.points ? `<p class="pt">${esc(i.point)}</p>` : ''}${treeHTML(cs, st)}${compareHTML(i)}</section>`;
+        ${MAP.points ? `<p class="pt">${esc(i.point)}</p>` : ''}${treeHTML(cs, st)}${compareHTML(i, m)}</section>`;
     }).join('')}
     ${flagged.length ? `<button class="chip" id="flagged" data-se="big">フラグを立てたカードを解く<small>${flagged.length}</small></button>` : ''}
     ${CARDS.some(c => !c.issue) ? `<h2>つながりを付けていないカード</h2>${fieldTree(st, c => !c.issue)}` : ''}
@@ -82,12 +99,11 @@ function viewMap(jump, back) {
   if (fb) fb.onclick = () => startSession('フラグ', flagged.sort(byAttention(st)));
   bindTreeToggles();
   if (back && !hit) window.scrollTo(0, MAP.y); // カードや問題から戻ったら、見ていた場所へ
-  const mf = document.getElementById('mf');
-  if (mf) mf.onchange = e => { MAP.field = e.target.value; MAP.unit = ''; viewMap(); };
+  $view.querySelectorAll('[data-map]').forEach(b => b.onclick = () => { MAP.field = b.dataset.map; MAP.unit = ''; if (location.hash.startsWith('#map/')) history.replaceState(null, '', '#home'); viewMap(); });
   const to = el => el && window.scrollTo({ top: el.getBoundingClientRect().top + scrollY - 60 });
   $view.querySelectorAll('[data-unit]').forEach(b => b.onclick = () => { MAP.unit = b.dataset.unit; if (location.hash.startsWith('#map/')) history.replaceState(null, '', '#home'); viewMap(); to(document.getElementById('uh')); });
   $view.querySelectorAll('[data-solve]').forEach(b => b.onclick = () => startSession(b.dataset.solve, issueCards(m, b.dataset.solve)));
   document.getElementById('mpts').onchange = e => { MAP.points = e.target.checked; viewMap(jump); };
   document.getElementById('solveunit').onclick = () => startSession(MAP.unit, cur);
-  if (hit) { const el = [...$view.querySelectorAll('.iss')].find(x => x.dataset.issue === jump); el.classList.add('hit'); to(el); }
+  if (hit) { const el = [...$view.querySelectorAll('.iss')].find(x => x.dataset.issue === hit.name); el.classList.add('hit'); to(el); }
 }

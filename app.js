@@ -68,6 +68,7 @@ function cardsFromDecks(decks) {
   for (const name of Object.keys(decks).sort()) {
     const deck = decks[name].deck;
     if (deck.map && deck.cards.length) MAPS.push(Object.assign({ subject: deck.cards[0].subject, field: deck.cards[0].field }, deck.map));
+    MAPS.sort((a, b) => (a.order || 0) - (b.order || 0)); // 章の順
     for (const c0 of deck.cards || []) {
       const c = normCard(c0); // 古い名前のカードも新しい名前で読む（議題7。kinds.js）
       all.push(Object.assign({ deck: deck.deck, file: name }, c, { title: c.title || c.question }));
