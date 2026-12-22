@@ -597,6 +597,7 @@ function viewHome() {
     <button class="primary big" id="attn" data-se="big" ${solved.length ? '' : 'disabled'}>要注意の順に解く<small>${Math.min(set.perSession, solved.length)}枚</small></button>
     ${top.length ? `<div class="toplist">${top.map(c => `<a href="#card/${encodeURIComponent(c.id)}">${scoreBadge(st[c.id])}<span class="tp">${esc(c.title)}</span></a>`).join('')}</div>` : ''}
     <button class="big" id="fresh" data-se="big" ${fresh.length ? '' : 'disabled'} style="margin-top:10px">まだ解いていないのを解く<small>${Math.min(set.perSession, fresh.length)}枚</small></button>
+    <a class="btn big pick-open" href="#pick" data-se="big">単元を選んで解く<small>いくつでも選べる</small></a>
     <h2>分野から選ぶ</h2>
     ${fieldTree(st)}
     ${flagged.length ? `<button class="chip" id="flagged" data-se="big" style="margin-top:4px">フラグを立てたカードを解く<small>${flagged.length}</small></button>` : ''}
@@ -633,10 +634,16 @@ function fieldTree(st) {
           <summary><span class="nm">${esc(field)}</span><span class="muted">${cards.length}</span>${fsum ? `<span class="score hot">×${fsum}</span>` : ''}</summary>
           <ul class="topics">${sorted.map(c => `<li><a href="#card/${encodeURIComponent(c.id)}">${scoreBadge(st[c.id])}<span class="tp">${esc(c.title)}</span></a><div class="dates">${recentChips(st[c.id])}</div></li>`).join('')}</ul>
           <button class="solve-field" data-se="big" data-subject="${esc(subj)}" data-field="${esc(field)}">「${esc(field)}」を解く（${cards.length}枚）</button>
+          ${levelButtons(subj, field, cards)}
         </details>`;
       }).join('')}
     </details>`;
   }).join('')}</div>`;
+}
+// 全問カード（level のあるカード）は「基本の知識・基本の事例・応用の知識・応用の事例」に分けて解ける（2026-12-22〜）
+function levelButtons(subj, field, cards) {
+  const groups = ['基本', '応用'].flatMap(lv => ['知識', '事例'].map(kd => [lv, kd, cards.filter(c => c.level === lv && c.kind === kd).length])).filter(g => g[2]);
+  return groups.map(([lv, kd, n]) => `<button class="solve-field" data-se="big" data-subject="${esc(subj)}" data-field="${esc(field)}" data-level="${lv}" data-kind="${kd}">${lv}の${kd}だけ（${n}枚）</button>`).join('');
 }
 function bindTreeToggles() {
   $view.querySelectorAll('details[data-key]').forEach(d => d.addEventListener('toggle', () => {
@@ -645,9 +652,72 @@ function bindTreeToggles() {
   }));
   $view.querySelectorAll('.solve-field').forEach(b => b.onclick = () => {
     const st = state();
-    const list = CARDS.filter(c => c.subject === b.dataset.subject && c.field === b.dataset.field).sort(byAttention(st));
-    startSession(b.dataset.field, list);
+    const list = CARDS.filter(c => c.subject === b.dataset.subject && c.field === b.dataset.field
+      && (!b.dataset.level || (c.level === b.dataset.level && c.kind === b.dataset.kind))).sort(byAttention(st));
+    startSession(b.dataset.level ? `${b.dataset.field} ${b.dataset.level}の${b.dataset.kind}` : b.dataset.field, list);
   });
+}
+
+// ---------- 単元を選んで解く（2026-12-22〜） ----------
+// 科目 › 分野 › 単元（クラスタ）にチェックを付けて、選んだところだけ解く。選んだものはこの端末に覚えておく。
+const KEY_PICK = 'ankicard.pick';
+const PICK = Object.assign({ units: [], level: '', kind: '', state: '' }, loadJSON(KEY_PICK, {}));
+const PICK_OPEN = new Set();
+const unitKey = c => JSON.stringify([c.subject || '（科目なし）', c.field, c.cluster || '（単元なし）']);
+// level のない前のカードは、ティア1を基本、ほかを応用とみなす。種類は事例かどうかで分ける
+const levelOf = c => c.level || (c.tier === 1 ? '基本' : '応用');
+const kindOf = c => (c.kind === '事例' ? '事例' : '知識');
+function pickPool(st) {
+  return CARDS.filter(c => (!PICK.level || levelOf(c) === PICK.level) && (!PICK.kind || kindOf(c) === PICK.kind)
+    && (!PICK.state || (PICK.state === 'まだ' ? !st[c.id].solved : st[c.id].score > 0)));
+}
+function viewPick() {
+  setNav('home');
+  if (!CARDS.length) return viewHome();
+  const st = state(), sel = new Set(PICK.units), pool = pickPool(st);
+  const m = new Map();
+  for (const c of pool) {
+    const [s, f] = JSON.parse(unitKey(c)), k = unitKey(c);
+    if (!m.has(s)) m.set(s, new Map());
+    if (!m.get(s).has(f)) m.get(s).set(f, new Map());
+    const u = m.get(s).get(f);
+    u.set(k, (u.get(k) || 0) + 1);
+  }
+  const box = (keys, name, n) => {
+    const on = keys.filter(k => sel.has(k)).length;
+    return `<label class="pk"><input type="checkbox" data-keys="${esc(JSON.stringify(keys))}" ${on === keys.length ? 'checked' : ''} ${on && on < keys.length ? 'data-part="1"' : ''} aria-label="${esc(name)}"></label><span class="nm">${esc(name)}</span><span class="muted">${n}枚</span>`;
+  };
+  const sum = u => [...u.values()].reduce((a, b) => a + b, 0);
+  const seg = (name, opts) => `<div class="seg">${opts.map(([v, t]) => `<button data-f="${name}" data-v="${v}" class="${PICK[name] === v ? 'sel' : ''}">${t}</button>`).join('')}</div>`;
+  const list = pool.filter(c => sel.has(unitKey(c)));
+  render(`
+    <h2>単元を選んで解く</h2>
+    <div class="filters">
+      ${seg('level', [['', '全部'], ['基本', '基本'], ['応用', '応用']])}
+      ${seg('kind', [['', '全部'], ['知識', '知識'], ['事例', '事例']])}
+      ${seg('state', [['', '全部'], ['まだ', 'まだ解いてない'], ['x', '× あり']])}
+    </div>
+    <div class="tree">${[...m].map(([s, fs]) => {
+      const all = [...fs.values()];
+      return `<details class="subj" data-open="${esc(s)}" ${PICK_OPEN.has(s) ? 'open' : ''}><summary>${box(all.flatMap(u => [...u.keys()]), s, all.reduce((n, u) => n + sum(u), 0))}</summary>
+        ${[...fs].map(([f, u]) => `<details class="fld" data-open="${esc(s + '/' + f)}" ${PICK_OPEN.has(s + '/' + f) ? 'open' : ''}><summary>${box([...u.keys()], f, sum(u))}</summary>
+          ${[...u].map(([k, n]) => `<label class="unit"><input type="checkbox" data-keys="${esc(JSON.stringify([k]))}" ${sel.has(k) ? 'checked' : ''}><span class="nm">${esc(JSON.parse(k)[2])}</span><span class="muted">${n}枚</span></label>`).join('')}
+        </details>`).join('')}
+      </details>`;
+    }).join('') || '<p class="muted">当てはまるカードがない</p>'}</div>
+    <div class="pickbar"><button id="pclear" ${sel.size ? '' : 'disabled'}>選び直す</button><button class="primary" id="pgo" data-se="big" ${list.length ? '' : 'disabled'}>${list.length ? `選んだ ${list.length}枚を解く` : '単元を選んでね'}</button></div>
+  `, true);
+  const again = () => { localStorage.setItem(KEY_PICK, JSON.stringify(PICK)); viewPick(); };
+  $view.querySelectorAll('[data-part]').forEach(b => b.indeterminate = true);
+  $view.querySelectorAll('.pk').forEach(l => l.onclick = e => e.stopPropagation()); // チェックで開け閉めしない
+  $view.querySelectorAll('input[data-keys]').forEach(b => b.onchange = () => {
+    for (const k of JSON.parse(b.dataset.keys)) { if (b.checked) sel.add(k); else sel.delete(k); }
+    PICK.units = [...sel]; again();
+  });
+  $view.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { PICK[b.dataset.f] = b.dataset.v; again(); });
+  $view.querySelectorAll('details[data-open]').forEach(d => d.addEventListener('toggle', () => { if (d.open) PICK_OPEN.add(d.dataset.open); else PICK_OPEN.delete(d.dataset.open); }));
+  document.getElementById('pclear').onclick = () => { PICK.units = []; again(); };
+  document.getElementById('pgo').onclick = () => startSession('選んだ単元', list.sort(byAttention(st)));
 }
 
 // ---------- 解く ----------
@@ -1083,6 +1153,7 @@ function route() {
   if (h === 'solve') return viewSolve();
   if (h.startsWith('card/')) return viewCard(h.slice(5));
   if (h === 'list') return viewList();
+  if (h === 'pick') return viewPick();
   if (h === 'settings') return viewSettings();
   if (SESSION && h === 'home') SESSION = null;
   return viewHome();
