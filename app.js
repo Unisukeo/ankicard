@@ -64,8 +64,10 @@ function hanreiNote(c) {
 }
 function cardsFromDecks(decks) {
   const all = [];
+  MAPS = []; // 問題のつながりの地図（map.js）
   for (const name of Object.keys(decks).sort()) {
     const deck = decks[name].deck;
+    if (deck.map && deck.cards.length) MAPS.push(Object.assign({ subject: deck.cards[0].subject, field: deck.cards[0].field }, deck.map));
     for (const c0 of deck.cards || []) {
       const c = normCard(c0); // 古い名前のカードも新しい名前で読む（議題7。kinds.js）
       all.push(Object.assign({ deck: deck.deck, file: name }, c, { title: c.title || c.question }));
@@ -598,6 +600,7 @@ function viewHome() {
     ${top.length ? `<div class="toplist">${top.map(c => `<a href="#card/${encodeURIComponent(c.id)}">${scoreBadge(st[c.id])}<span class="tp">${esc(c.title)}</span></a>`).join('')}</div>` : ''}
     <button class="big" id="fresh" data-se="big" ${fresh.length ? '' : 'disabled'} style="margin-top:10px">まだ解いていないのを解く<small>${Math.min(set.perSession, fresh.length)}枚</small></button>
     <a class="btn big pick-open" href="#pick" data-se="big">単元を選んで解く<small>いくつでも選べる</small></a>
+    ${MAPS.length ? '<a class="btn big pick-open" href="#list">問題のつながりを見る<small>単元の流れと、問題どうしの関係</small></a>' : ''}
     <h2>分野から選ぶ</h2>
     ${fieldTree(st)}
     ${flagged.length ? `<button class="chip" id="flagged" data-se="big" style="margin-top:4px">フラグを立てたカードを解く<small>${flagged.length}</small></button>` : ''}
@@ -787,9 +790,12 @@ function viewSolve() {
   const foot = `${checkHTML(S, s)}<div class="subacts"><a href="#home" id="quit">やめる</a><a href="#card/${encodeURIComponent(c.id)}">このカードの記録</a></div>`;
   if (S.k) {
     const [ask, inner, bar] = kindHTML(S, c);
-    render(`${head}${split(ask, inner)}<div id="kind">${inner}</div></div>${bar}
+    const top = `<div class="progress"><span>${esc(S.label)}${item.again ? '<span class="retry-tag">やり直し</span>' : ''}</span>${comboHTML()}<span>のこり ${S.queue.length - S.pos}枚</span></div>`;
+    render(`${top}<div class="qcard kq" id="qcard">${S.k.type === 'two' ? `${ask}${inner ? `<div id="kind" class="after">${inner}</div>` : ''}`
+      : `<section class="st on">${qText(c) ? `<div class="stq">${esc(qText(c))}</div>` : ''}${ask}<div id="kind">${inner}</div></section>`}</div>${bar}
+      ${S.k.done ? relatedHTML(c) : ''}
       <div class="keys">${S.k.done ? '次へ … Enter' : '選ぶ … 1〜4 の数字 ・ ○× … O と X'}</div>
-      ${foot}`, keepPos(S));
+      ${foot}${infoHTML(c, s, !!S.k.done)}`, keepPos(S));
     kindBind(S, c); bindCheck(S, c, s);
     document.getElementById('quit').onclick = () => { SESSION = null; };
     return;
@@ -843,6 +849,12 @@ function keepPos(S) { const keep = !S.fresh; S.fresh = false; return keep; }
 // グループ分けの問いはカードの本文（text）、前の形（まとめ型）は question
 function qText(c) { return c.question || (c.type === 'グループ分け' ? c.text : ''); }
 // カードの記録の画面に出すメタデータ：種別・クラスタ・出典（議題7）
+// 解く画面の下に小さく出すカードの情報（問題と答えから分ける。2026-12-22）。出典は答えたあとだけ
+function infoHTML(c, s, done) {
+  return `<div class="info" aria-label="カードの情報"><div>${esc(c.subject)} › ${esc(c.field)}${c.cluster ? ` › ${esc(c.cluster)}` : ''}</div>
+    <div class="ir">${c.level ? `<span>${esc(c.level)}・${esc(c.kind)}</span>` : tierTag(c)}${stageTag(c, s)}${s.solved ? recentChips(s) : '<span>はじめて</span>'}</div>
+    ${done && c.source && c.source.q ? `<div>出典：${esc(c.source.q)}</div>` : ''}</div>`;
+}
 function metaHTML(c) {
   const src = c.source || {};
   const where = [src.book, src.place].filter(Boolean).join(' ');
@@ -1003,17 +1015,17 @@ function viewCard(id) {
   const back = SESSION ? `<a class="btn" href="#solve">← 解くにもどる</a>` : `<a class="btn" href="javascript:history.back()">← もどる</a>`;
   render(`
     <div class="row">${back}</div>
-    <div class="qcard">
-      <div class="meta">${esc(c.subject)} › ${esc(c.field)} ・ ${esc(c.id)}</div>
-      <div class="topic-name">${esc(c.title)}${tierTag(c)}${stageTag(c, s)}</div>
-      ${metaHTML(c)}
+    <h2>${esc(c.title)}</h2>
+    <div class="qcard ${c.type === '2ステップ' ? 'kq' : ''}">
       ${qText(c) ? `<div class="q">${esc(qText(c))}</div>` : ''}
       ${isKind(c) ? kindAnswerHTML(c) : `<ol class="items">${c.items.map(it => `<li>${esc(it.text)}${it.basis ? `<span class="basis">${esc(it.basis)}</span>` : ''}</li>`).join('')}</ol>`}
-      ${noteHTML(c)}
-        ${hanreiNote(c)}
+      ${noteHTML(c) || hanreiNote(c) ? `<div class="${c.type === '2ステップ' ? 'after' : ''}">${noteHTML(c)}${hanreiNote(c)}</div>` : ''}
     </div>
-    <h2>記録</h2>
+    ${relatedHTML(c, true)}
+    <h2>カードの情報と記録</h2>
     <div class="panel">
+      <p class="muted">${esc(c.subject)} › ${esc(c.field)} ・ ${esc(c.id)}${tierTag(c)}${stageTag(c, s)}</p>
+      ${metaHTML(c)}
       <dl class="kv">
         <dt>エラー（最近3日の ×）</dt><dd>${s.solved ? `${s.score}回` : 'まだ解いていない'}</dd>
         <dt>解いた日</dt><dd>${s.history.length}日</dd>
@@ -1049,6 +1061,7 @@ function viewList() {
   if (LIST_FILTER.sort === 'attn') rows = rows.slice().sort(byAttention(st));
   render(`
     <div class="filters">
+      ${MAPS.length ? '<div class="seg"><button id="tomap">つながり</button><button class="sel">表</button></div>' : ''}
       <select id="fs"><option value="attn" ${LIST_FILTER.sort === 'attn' ? 'selected' : ''}>要注意の順</option><option value="file" ${LIST_FILTER.sort === 'file' ? 'selected' : ''}>分野の順</option></select>
       <select id="ff"><option value="">分野：すべて</option>${fields.map(f => `<option ${f === LIST_FILTER.field ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select>
       <label><input type="checkbox" id="fflag" ${LIST_FILTER.flag ? 'checked' : ''}> フラグだけ</label>
@@ -1068,6 +1081,8 @@ function viewList() {
       }).join('')}</tbody>
     </table>
   `);
+  const tm = document.getElementById('tomap');
+  if (tm) tm.onclick = () => { location.hash = 'list'; };
   document.getElementById('fs').onchange = e => { LIST_FILTER.sort = e.target.value; viewList(); };
   document.getElementById('ff').onchange = e => { LIST_FILTER.field = e.target.value; viewList(); };
   document.getElementById('fflag').onchange = e => { LIST_FILTER.flag = e.target.checked; viewList(); };
@@ -1152,7 +1167,9 @@ function route() {
   const h = decodeURIComponent(location.hash.slice(1));
   if (h === 'solve') return viewSolve();
   if (h.startsWith('card/')) return viewCard(h.slice(5));
-  if (h === 'list') return viewList();
+  if (h === 'list') return viewMap(); // つながりの地図がなければ表
+  if (h.startsWith('map/')) return viewMap(h.slice(4));
+  if (h === 'table') return viewList();
   if (h === 'pick') return viewPick();
   if (h === 'settings') return viewSettings();
   if (SESSION && h === 'home') SESSION = null;
@@ -1171,7 +1188,7 @@ window.addEventListener('hashchange', route);
     await sync();
     loadSE(); // 音は合い鍵で非公開のリポジトリから（取っておいたものがあれば、それを使う）
     const h = location.hash;
-    if (!SESSION && (h === '' || h === '#home' || h === '#list')) route(); // 新しいカード・記録で出し直す
+    if (!SESSION && (h === '' || h === '#home' || h === '#list' || h === '#table')) route(); // 新しいカード・記録で出し直す
   }
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

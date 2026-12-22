@@ -153,6 +153,66 @@ ul.topics li { border-top: 1px solid var(--line); padding: 8px 2px; }
 ul.topics li a { display: flex; align-items: center; gap: 8px; color: var(--text); text-decoration: none; margin-bottom: 4px; }
 .tp { flex: 1; }
 .solve-field { margin: 4px 12px 12px; font-size: 14px; }
+/* 問題と答えを主役に：ステップごとの面。カードの情報は下に小さく（2026-12-22） */
+.kq { padding: 0; min-height: 0; overflow: hidden; border: 2px solid var(--accent); }
+.st { padding: 16px 18px 20px; }
+.st + .st { border-top: 2px solid var(--line); }
+.st.on { background: var(--panel); }
+.st.past { background: var(--accent-soft); padding-bottom: 14px; }
+.st.wait { background: var(--side); padding: 10px 18px; }
+.sth { margin: 0 0 10px; font-size: 14px; font-weight: 700; color: var(--muted); display: flex; align-items: center; gap: 10px; }
+.sth b { background: var(--side); color: var(--muted); border-radius: 6px; padding: 1px 10px; }
+.st.on .sth { color: var(--accent); } .st.on .sth b { background: var(--accent); color: var(--panel); }
+.st.wait .sth { margin: 0; font-weight: 400; } .st.wait .sth b { background: var(--line); }
+.stq { font-size: 20px; line-height: 1.75; font-weight: 600; }
+.st.past .stq { font-size: 16px; font-weight: 400; }
+.st .fill { margin-top: 0; font-size: 19px; }
+.st .r1 { margin-top: 8px; font-size: 17px; }
+.after { padding: 0 18px 18px; background: var(--panel); }
+.after .judge { margin-top: 0; }
+.info { margin-top: 26px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; line-height: 1.7; color: var(--muted); }
+.info .ir { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; } .info .tier, .info .stg { margin-left: 0; }
+/* 問題のつながりの地図（map.js） */
+.flow { margin: 8px 0 22px; }
+.flow section { position: relative; background: var(--side); border-radius: 12px; padding: 8px 12px 12px; margin-bottom: 26px; }
+.flow section:last-child { margin-bottom: 0; }
+.flow section:not(:last-child)::after { content: "↓"; position: absolute; left: 0; right: 0; bottom: -27px; text-align: center; color: var(--muted); font-size: 18px; line-height: 27px; }
+.flow h3 { margin: 0 0 6px; color: var(--text); font-size: 14px; }
+.us { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+.us button { text-align: left; padding: 8px 10px; line-height: 1.4; font-size: 14px; display: flex; flex-direction: column; gap: 3px; }
+.us button.sel { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
+.pbar { display: flex; height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: auto; }
+.pbar i.o { background: var(--ok); } .pbar i.x { background: var(--fix); }
+.uh { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; }
+.uh h2 { margin: 0; flex: 1 1 180px; } .uh label { font-size: 14px; }
+.iss { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+.iss.hit { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.ih { display: flex; align-items: center; gap: 10px; }
+.ih h3 { margin: 0; flex: 1; color: var(--text); font-size: 16px; line-height: 1.4; }
+.ih button { font-size: 13px; padding: 5px 10px; white-space: nowrap; }
+.pt { margin: 6px 0 0; padding: 6px 10px; background: var(--wait-soft); border-radius: 8px; font-size: 14px; }
+.mt, .mt ul { list-style: none; margin: 0; padding: 0; }
+.mt { margin-top: 8px; }
+.mt ul { padding-left: 16px; }
+.mt li { position: relative; padding-top: 6px; }
+.mt ul > li { padding-left: 14px; }
+.mt ul > li::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; border-left: 2px solid var(--line); }
+.mt ul > li:last-child::before { bottom: auto; height: 17px; }
+.mt ul > li::after { content: ""; position: absolute; left: 0; top: 16px; width: 12px; border-top: 2px solid var(--line); }
+.rel { display: inline-block; font-size: 12px; line-height: 20px; padding: 0 8px; border-radius: 6px; margin-bottom: 3px; background: var(--side); color: var(--text); }
+.r-くらべる { background: var(--fix-soft); color: var(--fix); }
+.r-例外 { background: var(--wait-soft); color: var(--wait); }
+.r-事例 { background: var(--accent-soft); color: var(--accent); }
+.nd { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; color: var(--text); text-decoration: none; font-size: 14px; line-height: 1.5; background: var(--panel); }
+.nd .nt { flex: 1; }
+.nd.now { border-color: var(--accent); background: var(--accent-soft); font-weight: 700; }
+.mk { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700; background: var(--side); color: var(--muted); }
+.mk.o { background: var(--ok-soft); color: var(--ok); } .mk.x { background: var(--fix-soft); color: var(--fix); }
+.tg { flex: none; font-size: 11px; font-weight: 400; color: var(--muted); } .tg.adv { color: var(--wait); }
+.cmp { margin-top: 10px; font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.cmp a { color: var(--accent); }
+.rels { margin-top: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.rels summary { cursor: pointer; font-size: 14px; font-weight: 700; }
 /* 単元を選んで解く */
 .pick-open { text-align: center; margin-top: 10px; }
 .pk { display: grid; place-items: center; width: 36px; height: 36px; margin: -6px 0; cursor: pointer; }
@@ -337,6 +397,7 @@ button.gbox:disabled { opacity: 1; cursor: default; }
 <script src="stats.js"></script>
 <script src="typing.js"></script>
 <script src="kinds.js"></script>
+<script src="map.js"></script>
 <script src="lib/phaser.min.js"></script>
 <script src="celebrate.js"></script>
 <script src="app.js"></script>

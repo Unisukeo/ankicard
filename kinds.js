@@ -132,17 +132,13 @@ function kindHTML(S, c) {
         : `<div class="spool">${P.map((x, i) => K.placed.includes(i) ? '' : `<button class="pc" data-place="${i}" data-se="none">${esc(x)}</button>`).join('')}</div>`}`;
     if (!K.done) bar = `<button class="primary big" id="kconfirm" style="margin-top:14px" ${K.placed.length ? '' : 'disabled'}>これで決める</button>`;
   } else if (K.type === 'two') {
-    const dots = `<div class="steps"><i class="on"></i><i class="${K.step >= 2 ? 'on' : ''}"></i><span>ステップ ${K.step}/2</span></div>`;
+    // 問題と答えが主役：ステップ1・2 を1枚の中の2つの面にする。ボタンもその面の中（2026-12-22）
     const mark = a => (a === 'o' ? '○' : '×');
-    if (K.step === 1) {
-      ask = `${dots}<div class="case">${esc(c.step1.text)}</div>`;
-      bar = `<div class="answer-bar"><button class="o" data-ox="o" data-se="none">○<small>正しい</small></button><button class="x" data-ox="x" data-se="none">×<small>誤り</small></button></div>`;
-    } else {
-      const ok1 = K.s1 === c.step1.ans;
-      ask = `${dots}<div class="case past">${esc(c.step1.text)}<div class="r1 ${ok1 ? 'ok' : 'ng'}">${ok1 ? `${mark(c.step1.ans)} 正解` : `正しくは ${mark(c.step1.ans)}（${mark(K.s1)} を押した）`}</div></div>
-        <div class="slide-in"><div class="lead">理由は？</div>${fillHTML(K.F)}</div>`;
-      inner = K.done ? '' : choicesHTML(K.F);
-    }
+    const ok1 = K.s1 === c.step1.ans;
+    ask = `<section class="st ${K.step === 1 ? 'on' : 'past'}"><h2 class="sth"><b>ステップ1</b>正しい？ 誤り？</h2><div class="stq">${esc(c.step1.text)}</div>
+        ${K.step === 1 ? `<div class="answer-bar"><button class="o" data-ox="o" data-se="none">○<small>正しい</small></button><button class="x" data-ox="x" data-se="none">×<small>誤り</small></button></div>`
+          : `<div class="r1 ${ok1 ? 'ok' : 'ng'}">${ok1 ? `${mark(c.step1.ans)} 正解` : `正しくは ${mark(c.step1.ans)}（${mark(K.s1)} を押した）`}</div>`}</section>
+      <section class="st ${K.step === 1 ? 'wait' : 'on slide-in'}"><h2 class="sth"><b>ステップ2</b>理由は？</h2>${K.step === 1 ? '' : fillHTML(K.F) + (K.done ? '' : choicesHTML(K.F))}</section>`;
   } else if (K.type === 'group') {
     const cur = K.order[K.pos];
     const placed = K.order.slice(0, K.pos);
@@ -257,14 +253,15 @@ function kindAnswerHTML(c) {
 }
 function kindAnswerBody(c) {
   const fillAll = (text, slots) => `<div class="fill">${splitBlanks(text).map(p => typeof p === 'string' ? esc(p)
-    : `<span class="bk ok">${esc((slots[p.i] && slots[p.i].ans) || p.ans)}<sup>${(slots[p.i] && slots[p.i].stage) || 1}</sup></span>`).join('')}</div>`;
+    : `<span class="bk ok">${esc((slots[p.i] && slots[p.i].ans) || p.ans)}${c.type === '穴埋め' ? `<sup>${(slots[p.i] && slots[p.i].stage) || 1}</sup>` : ''}</span>`).join('')}</div>`;
   if (c.type === '穴埋め') {
     return fillAll(c.text, c.slots || [])
       + (c.sort ? `<div class="lead">フェーズ${c.sort.stage || 1}から並べ替え：${c.sort.chips.map(esc).join(' ／ ')}${(c.sort.dummy || []).length ? `<span class="muted">（ダミーチップ：${c.sort.dummy.map(esc).join('・')}）</span>` : ''}</div>` : '')
       + '<p class="muted" style="margin:6px 0 0">スロットの右上の数字は、そのスロットが開くフェーズ</p>';
   }
   if (c.type === '2ステップ') {
-    return `<div class="case">ステップ1 ${esc(c.step1.text)}<div class="r1 ok">${c.step1.ans === 'o' ? '○' : '×'}</div></div><div class="lead">ステップ2 理由</div>${fillAll(c.step2.text, c.step2.slots || [])}`;
+    return `<section class="st on"><h2 class="sth"><b>ステップ1</b>正しい？ 誤り？</h2><div class="stq">${esc(c.step1.text)}</div><div class="r1 ok">${c.step1.ans === 'o' ? '○ 正しい' : '× 誤り'}</div></section>
+      <section class="st on"><h2 class="sth"><b>ステップ2</b>理由は？</h2>${fillAll(c.step2.text, c.step2.slots || [])}</section>`;
   }
   if (c.type === 'グループ分け') {
     return `<div class="gboxes">${c.categories.map((b, n) => `<div class="gbox"><span class="gname">${esc(b)}</span>${c.chips.filter(it => it.cat === n).map(it => `<span class="gi ok">${esc(it.text)}${it.basis ? `<small>${esc(it.basis)}</small>` : ''}</span>`).join('')}</div>`).join('')}</div>`;
