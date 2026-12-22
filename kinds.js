@@ -149,7 +149,7 @@ function kindHTML(S, c) {
       </button>`).join('')}</div>`;
   }
   if (K.done) {
-    inner += `<div class="judge ${K.done.ok ? 'o' : 'x'}">${K.done.ok ? '○' : '×'}${S.sec != null ? `<span class="muted" style="font-weight:400;font-size:13px;margin-left:8px">${S.sec}秒</span>` : ''}</div>`
+    inner += `<div class="judge ${K.done.ok ? 'o' : 'x'}">${K.done.ok ? '○' : '×'}${S.sec != null ? `<span class="muted" style="font-weight:400;font-size:14px;margin-left:8px">${S.sec}秒</span>` : ''}</div>`
       + shushiHTML(c) + noteHTML(c) + hanreiNote(c);
     bar = `<div class="answer-bar"><button class="next" id="bn">次へ</button></div>`;
   }

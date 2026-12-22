@@ -74,6 +74,9 @@ function cardsFromDecks(decks) {
       all.push(Object.assign({ deck: deck.deck, file: name }, c, { title: c.title || c.question }));
     }
   }
+  const order = new Map(MAPS.map(m => [m.subject + '›' + m.field, m.order || 0])); // カードも章の順に並べる（地図のないカードは後ろ）
+  const at = c => order.get(c.subject + '›' + c.field) ?? Infinity;
+  all.sort((a, b) => (at(a) === at(b) ? 0 : at(a) - at(b)));
   return all;
 }
 // PC で試すとき：python の http.server が出すフォルダーの一覧から .json を探す（だめなら LOCAL_CARD_FILES）
@@ -580,7 +583,7 @@ function tree(only = () => true) {
 // ---------- ホーム ----------
 function viewHome() {
   setNav('home');
-  if (!LOAD_ERROR && MAPS.length) return viewMap(null, true); // つながりの地図がホーム。なければ前のホーム
+  if (!LOAD_ERROR && MAPS.length) return viewMap(null, null); // つながりの地図がホーム（最後に見ていた場所）。なければ前のホーム
   if (LOAD_ERROR === 'NEED_TOKEN') return render(`<div class="panel"><b>はじめに</b><p>カードは非公開のリポジトリにあるので、合い鍵が要る。<a href="#settings">設定</a>の「合い鍵」に入れて「保存して同期」を押してね。</p></div>`);
   if (LOAD_ERROR) return render(`<div class="err">カードが読めなかった：${esc(LOAD_ERROR)}</div>`);
   if (!CARDS.length) return render(`<div class="panel">${online() ? (SYNC.state === 'busy' || SYNC.state === 'idle' ? 'カードを読み込み中…' : `カードが読めなかった：${esc(SYNC.msg || 'cards/ にカードがない')}<br><a href="#settings">設定</a>で合い鍵を確かめて`) : 'カードがない'}</div>`);
@@ -804,7 +807,7 @@ function viewSolve() {
   if (S.typing) {
     const g = S.graded;
     render(`${head}${split()}
-        ${g ? `<div class="judge ${g.ok ? 'o' : 'x'}">${g.ok ? '○ 全部見つけた！' : `× ${S.giveup ? 'わからない' : 'ミスが4回'}・あと${c.items.length - S.game.order.length}つ`}${S.sec != null ? `<span class="muted" style="font-weight:400;font-size:13px;margin-left:8px">${S.sec}秒</span>` : ''}</div>
+        ${g ? `<div class="judge ${g.ok ? 'o' : 'x'}">${g.ok ? '○ 全部見つけた！' : `× ${S.giveup ? 'わからない' : 'ミスが4回'}・あと${c.items.length - S.game.order.length}つ`}${S.sec != null ? `<span class="muted" style="font-weight:400;font-size:14px;margin-left:8px">${S.sec}秒</span>` : ''}</div>
           ${itemsHTML(c, g.got)}${noteHTML(c)}${hanreiNote(c)}`
         : `<div id="play">${playHTML(S, c)}</div>`}
       </div>
@@ -1094,7 +1097,7 @@ function viewSettings() {
   render(`
     <h2>設定</h2>
     <div class="panel">
-      <div class="row"><label>1回に解く枚数 <input type="number" id="ps" min="1" max="500" value="${s.perSession}" style="width:5em"> 枚まで</label><span class="muted">要注意の順・まだ解いていない、のとき</span></div>
+      <div class="row"><label>1回に解く枚数 <input type="number" id="ps" min="1" max="500" value="${s.perSession}" style="width:5em"> 枚まで</label><span class="muted">要注意の順・まだ解いていない・章や科目をまるごと解く、のとき</span></div>
       <div class="row"><label><input type="checkbox" id="snd" ${s.sound ? 'checked' : ''}> 音を出す（さわったとき・○・×）</label></div>
       <div class="row" style="flex-wrap:wrap"><button id="t1" data-se="none">○ と演出</button><button id="t2" data-se="none">×</button><button id="t3" data-se="none">キー</button><button id="t8" data-se="none">打ちまちがい</button><button id="t4">ボタン</button><button id="t5" data-se="big">大きな選択</button><button id="t6" data-se="none">見つけた</button><button id="t7" data-se="none">解き終わり</button></div>
       <p class="muted" style="margin:0">音：効果音ラボ（${Object.keys(SE_BUF).length}/${Object.keys(SE_FILES).length} 読めた。読めない音は作った音で鳴る）</p>
@@ -1162,18 +1165,22 @@ function viewSettings() {
 
 // ---------- 画面の切り替え ----------
 function route() {
+  savePos();
   const h = decodeURIComponent(location.hash.slice(1));
   if (h === 'solve') return viewSolve();
   if (h.startsWith('card/')) return viewCard(h.slice(5));
   if (h === 'list') return viewList();
   if (h.startsWith('map/')) return viewMap(h.slice(4));
+  if ((h === 'at' || h.startsWith('at/')) && !LOAD_ERROR && MAPS.length) { SESSION = null; return viewMap(null, h.slice(3)); }
+  if (h === 'find' || h.startsWith('find/')) return viewFind(h.slice(5));
   if (h === 'pick') return viewPick();
   if (h === 'settings') return viewSettings();
   if (SESSION && h === 'home') SESSION = null;
   return viewHome();
 }
 window.addEventListener('hashchange', route);
-window.addEventListener('scroll', () => { if (document.querySelector('.flow')) MAP.y = scrollY; }, { passive: true }); // 戻ったとき用
+history.scrollRestoration = 'manual';
+new ResizeObserver(([e]) => document.documentElement.style.setProperty('--hh', Math.floor(e.target.offsetHeight) + 'px')).observe(document.querySelector('header')); // 上に固定するものを、見出しの帯のすぐ下に置く
 
 (async () => {
   if (TODAY_OVERRIDE) document.getElementById('banner').innerHTML = `<div class="banner">試しの日付：${esc(today())}（?today= を外すと今日に戻る）</div>`;
@@ -1186,7 +1193,7 @@ window.addEventListener('scroll', () => { if (document.querySelector('.flow')) M
     await sync();
     loadSE(); // 音は合い鍵で非公開のリポジトリから（取っておいたものがあれば、それを使う）
     const h = location.hash;
-    if (!SESSION && (h === '' || h === '#home' || h === '#list')) route(); // 新しいカード・記録で出し直す
+    if (!SESSION && (h === '' || h === '#home' || h.startsWith('#at') || h === '#list')) route(); // 新しいカード・記録で出し直す
   }
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
