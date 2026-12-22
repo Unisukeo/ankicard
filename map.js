@@ -53,6 +53,7 @@ function viewMap(jump, back) {
   const hit = at && at.issue;
   MAP.field = m.field;
   if (hit) MAP.unit = hit.unit;
+  const subs = [...new Set(MAPS.map(x => x.subject))], chaps = MAPS.filter(x => x.subject === m.subject); // 科目を選んでから章
   const set = settings();
   const units = m.flow.flatMap(f => f.units);
   if (!units.includes(MAP.unit)) MAP.unit = units[0];
@@ -75,9 +76,10 @@ function viewMap(jump, back) {
       <button id="fresh" data-se="big" ${fresh.length ? '' : 'disabled'}>まだのを解く<small>のこり ${fresh.length}枚</small></button>
       <a class="btn" href="#pick">単元を選ぶ<small>いくつでも</small></a>
     </div>
+    ${subs.length > 1 ? `<nav class="sbs" aria-label="科目">${subs.map(x => `<button data-sub="${esc(x)}" class="${x === m.subject ? 'sel' : ''}" aria-pressed="${x === m.subject}">${esc(x.replace(/^民法(?=.)/, ''))}</button>`).join('')}</nav>` : ''}
     <div class="where"><span class="muted">${esc(m.subject)} ›</span>
 <b>${esc(m.field)}</b></div>
-    ${MAPS.length > 1 ? `<nav class="chs" aria-label="章">${MAPS.map(x => `<button data-map="${esc(x.field)}" class="${x === m ? 'sel' : ''}" aria-pressed="${x === m}"><b>${esc(placeOf(x))}</b><span class="muted">${inMap(x).length}問</span>${bar(inMap(x))}</button>`).join('<i aria-hidden="true">→</i>')}</nav>` : ''}
+    ${chaps.length > 1 ? `<nav class="chs" aria-label="章">${chaps.map(x => `<button data-map="${esc(x.field)}" class="${x === m ? 'sel' : ''}" aria-pressed="${x === m}"><b>${esc(placeOf(x))}</b><span class="muted">${inMap(x).length}問</span>${bar(inMap(x))}</button>`).join('<i aria-hidden="true">→</i>')}</nav>` : ''}
     ${m.intro ? `<p class="muted">${esc(m.intro)}</p>` : ''}
     <div class="flow">${m.flow.map(f => `<section><h3>${esc(f.step)}</h3><div class="us">${f.units.map(u => {
       const cs = inUnit(u);
@@ -102,6 +104,7 @@ function viewMap(jump, back) {
   bindTreeToggles();
   if (back && !hit) window.scrollTo(0, MAP.y); // カードや問題から戻ったら、見ていた場所へ
   $view.querySelectorAll('[data-map]').forEach(b => b.onclick = () => { MAP.field = b.dataset.map; MAP.unit = ''; if (location.hash.startsWith('#map/')) history.replaceState(null, '', '#home'); viewMap(); });
+  $view.querySelectorAll('[data-sub]').forEach(b => b.onclick = () => { MAP.field = MAPS.find(x => x.subject === b.dataset.sub).field; MAP.unit = ''; if (location.hash.startsWith('#map/')) history.replaceState(null, '', '#home'); viewMap(); });
   const to = el => el && window.scrollTo({ top: el.getBoundingClientRect().top + scrollY - 60 });
   $view.querySelectorAll('[data-unit]').forEach(b => b.onclick = () => { MAP.unit = b.dataset.unit; if (location.hash.startsWith('#map/')) history.replaceState(null, '', '#home'); viewMap(); to(document.getElementById('uh')); });
   $view.querySelectorAll('[data-solve]').forEach(b => b.onclick = () => startSession(b.dataset.solve, issueCards(m, b.dataset.solve)));
