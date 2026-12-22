@@ -97,6 +97,8 @@ function viewMap(jump, back) {
   document.getElementById('fresh').onclick = () => startSession('まだ解いていない', fresh.slice(0, set.perSession));
   const fb = document.getElementById('flagged');
   if (fb) fb.onclick = () => startSession('フラグ', flagged.sort(byAttention(st)));
+  const chs = $view.querySelector('.chs');
+  if (chs) { const b = chs.querySelector('.sel'); chs.scrollLeft = b.offsetLeft - chs.offsetLeft - (chs.clientWidth - b.offsetWidth) / 2; } // 選んでいる章を見えるところへ
   bindTreeToggles();
   if (back && !hit) window.scrollTo(0, MAP.y); // カードや問題から戻ったら、見ていた場所へ
   $view.querySelectorAll('[data-map]').forEach(b => b.onclick = () => { MAP.field = b.dataset.map; MAP.unit = ''; if (location.hash.startsWith('#map/')) history.replaceState(null, '', '#home'); viewMap(); });
