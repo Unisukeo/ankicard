@@ -2,15 +2,19 @@
 // 合い鍵（GitHub の fine-grained token）を入れると、非公開のリポジトリ（ankicard-data）の
 //   cards/<科目>.json からカードを読み、記録を records/<日付>_<端末>.jsonl に足していく。
 // 合い鍵がないとき（PC で試すとき）は ../data/cards/ を読み、記録はこのブラウザの中だけ。
-// 記録はまずこのブラウザの中（localStorage）にため、裏で送る。解いている間は待たない。
+// 記録はまずこのブラウザの中にため、裏で送る。解いている間は待たない。
+// 記録とカードは IndexedDB に取っておく（localStorage は数MBで一杯になる。2026-12-23 にカードが1万枚を超えて同期が止まったので移した）。
 // 2026-11-24：復習の間隔はやめた。カードごと・日ごとの「○ が付くまでに × を押した回数」で並べる。
 
 const LOCAL_CARD_FILES = ['民法総則_代理.json'];
 const LOCAL_CARD_DIR = '../data/cards/';
 const DEFAULT_REPO = 'Unisukeo/ankicard-data';
-const KEY_EVENTS = 'ankicard.events';
+const KEY_EVENTS = 'ankicard.events';   // 前に記録を置いていた所（localStorage）。今は IndexedDB に書けないときの逃がし先。見つけたら移して消す
 const KEY_SETTINGS = 'ankicard.settings';
-const KEY_DECKS = 'ankicard.decks';     // カードのファイル名 → {sha, deck}（電波がないときもこれで解く）
+const KEY_DECKS = 'ankicard.decks';     // 前にカードを置いていた所（localStorage）。見つけたら IndexedDB に移して消す
+const DB_NAME = 'ankicard';
+const DB_DECKS = 'decks';   // IndexedDB：カードのファイル名 → {sha, deck}（電波がないときもこれで解く）
+const DB_EVENTS = 'events'; // IndexedDB：記録の id → 記録
 const KEY_RECSHA = 'ankicard.recsha';   // 記録のファイル名 → sha（変わったものだけ読み直す）
 
 const $view = document.getElementById('view');
@@ -37,10 +41,9 @@ function settings() {
 }
 function saveSettings(s) { localStorage.setItem(KEY_SETTINGS, JSON.stringify(s)); }
 const online = () => !!settings().token;
-function events() { return loadJSON(KEY_EVENTS, []); }
-function saveEvents(all) { localStorage.setItem(KEY_EVENTS, JSON.stringify(all)); }
+let EVENTS = []; // 記録の全部。開いたときに loadEvents で読み、足すたびに1件ずつ IndexedDB に書く
+function events() { return EVENTS; }
 function addEvent(e) {
-  const all = events();
   const now = new Date();
   // 日付を変えて試しているときも、並び順が崩れないよう t は「その日付＋今の時刻」にする
   const t = TODAY_OVERRIDE ? `${today()}T${now.toISOString().slice(11)}` : now.toISOString();
@@ -48,11 +51,84 @@ function addEvent(e) {
   const id = `${t}_${device}_${Math.random().toString(36).slice(2, 7)}`;
   // _p：まだ送っていない印（送るときは外す）。日付を変えて試した記録は送らない
   const send = online() && !TODAY_OVERRIDE;
-  all.push(Object.assign({ id, d: today(), t, device }, e, send ? { _p: 1 } : {}));
-  saveEvents(all);
+  const ev = Object.assign({ id, d: today(), t, device }, e, send ? { _p: 1 } : {});
+  EVENTS.push(ev);
+  keepEvents([ev]).catch(err => { SYNC.state = 'err'; SYNC.msg = `記録をこの端末に取っておけない：${err.message || err}`; showSync(); });
   if (send) schedulePush();
 }
 function state() { return replay(CARDS, events()); }
+
+// ---------- 取っておく所（IndexedDB） ----------
+let dbOpen = null;
+function db() {
+  return dbOpen ||= new Promise((ok, ng) => {
+    const r = indexedDB.open(DB_NAME, 2);
+    r.onupgradeneeded = () => {
+      const has = r.result.objectStoreNames;
+      if (!has.contains(DB_DECKS)) r.result.createObjectStore(DB_DECKS);
+      if (!has.contains(DB_EVENTS)) r.result.createObjectStore(DB_EVENTS, { keyPath: 'id' });
+    };
+    r.onsuccess = () => {
+      r.result.onclose = () => { dbOpen = null; };
+      r.result.onversionchange = () => { r.result.close(); dbOpen = null; };
+      ok(r.result);
+    };
+    r.onerror = () => ng(r.error);
+  }).catch(err => { dbOpen = null; throw err; });
+}
+// run(store) の中で頼んだことが全部書けたら終わる
+async function inStore(name, mode, run) {
+  const tx = (await db()).transaction(name, mode);
+  return new Promise((ok, ng) => {
+    const out = run(tx.objectStore(name));
+    tx.oncomplete = () => ok(out);
+    tx.onerror = tx.onabort = () => ng(tx.error);
+  });
+}
+async function savedDecks() {
+  const [names, vals] = await inStore(DB_DECKS, 'readonly', st => [st.getAllKeys(), st.getAll()]);
+  return Object.fromEntries(names.result.map((n, i) => [n, vals.result[i]]));
+}
+const saveDeck = (name, v) => inStore(DB_DECKS, 'readwrite', st => { st.put(v, name); });
+const dropDecks = names => inStore(DB_DECKS, 'readwrite', st => { names.forEach(n => st.delete(n)); });
+async function clearDecks() { localStorage.removeItem(KEY_DECKS); await inStore(DB_DECKS, 'readwrite', st => { st.clear(); }); }
+// 前の置き場所（localStorage）にあるカードを移す。書けてから消す
+async function moveOldDecks() {
+  if (localStorage.getItem(KEY_DECKS) === null) return;
+  const old = loadJSON(KEY_DECKS, {});
+  await inStore(DB_DECKS, 'readwrite', st => { for (const [n, v] of Object.entries(old)) st.put(v, n); });
+  localStorage.removeItem(KEY_DECKS);
+}
+const putEvents = list => inStore(DB_EVENTS, 'readwrite', st => { list.forEach(e => st.put(e)); });
+// 記録を書く（同じ id は上書き）。IndexedDB に書けないときは localStorage に逃がし、次に開いたときに移す
+async function keepEvents(list) {
+  if (!list.length) return;
+  try { await putEvents(list); }
+  catch {
+    const m = new Map(loadJSON(KEY_EVENTS, []).map(e => [e.id, e]));
+    list.forEach(e => m.set(e.id, e));
+    localStorage.setItem(KEY_EVENTS, JSON.stringify([...m.values()]));
+  }
+}
+// 取っておいた記録を EVENTS に足す。localStorage にある記録は移して、書けてから消す
+async function loadEvents() {
+  let saved = [];
+  try { saved = (await inStore(DB_EVENTS, 'readonly', st => st.getAll())).result; } catch { /* IndexedDB が使えない */ }
+  const old = loadJSON(KEY_EVENTS, []);
+  const have = new Map(EVENTS.map(e => [e.id, e]));
+  for (const e of [...saved, ...old]) {
+    const cur = have.get(e.id);
+    if (!cur) { EVENTS.push(e); have.set(e.id, e); }
+    else if (!e._p) delete cur._p; // どちらかで送り済みなら、送り済み
+  }
+  if (old.length) try { await putEvents(old.map(e => have.get(e.id))); localStorage.removeItem(KEY_EVENTS); } catch { /* 前の場所に残しておく */ }
+  if (!EVENTS.length) localStorage.removeItem(KEY_RECSHA); // 記録がないのに「読んだ」の印だけ残っていたら、全部読み直す
+}
+async function clearEvents() {
+  EVENTS = [];
+  localStorage.removeItem(KEY_EVENTS); localStorage.removeItem(KEY_RECSHA);
+  try { await inStore(DB_EVENTS, 'readwrite', st => { st.clear(); }); } catch { /* IndexedDB が使えない：そこに記録もない */ }
+}
 
 // ---------- カード ----------
 // 判例の印（カードの hanrei：{ status: "確認済み"|"未確認", cases: [...] }）
@@ -99,7 +175,7 @@ async function loadLocalCards() {
 }
 
 // ---------- GitHub ----------
-const SYNC = { state: 'idle', msg: '', at: null };
+const SYNC = { state: 'idle', msg: '', at: null, step: '' }; // step：カードを何個まで読んだか
 function gh(path, opts = {}) {
   const s = settings();
   return fetch(`https://api.github.com/repos/${s.repo}/${path}`, {
@@ -134,39 +210,55 @@ async function listDir(dir) {
   return (await res.json()).filter(f => f.type === 'file');
 }
 async function pullCards() {
-  const old = loadJSON(KEY_DECKS, {});
-  const next = {};
+  let old = {}, canSave = true; // 取っておけない端末でも、読んで解くことはできるようにする
+  try { old = await savedDecks(); } catch { canSave = false; }
+  const next = {}, todo = [];
   for (const f of (await listDir('cards')).filter(f => f.name.endsWith('.json'))) {
-    if (old[f.name] && old[f.name].sha === f.sha) { next[f.name] = old[f.name]; continue; }
-    const res = await gh(`contents/cards/${encodeURIComponent(f.name)}`, { raw: true });
-    if (!res.ok) throw ghError(res, `cards/${f.name}`);
-    next[f.name] = { sha: f.sha, deck: JSON.parse(await res.text()) };
+    if (old[f.name] && old[f.name].sha === f.sha) next[f.name] = old[f.name];
+    else todo.push(f);
   }
-  localStorage.setItem(KEY_DECKS, JSON.stringify(next));
+  // 6つずつ読む。1つ読むたびに取っておくので、途中で切れても次は続きから
+  const total = todo.length;
+  let done = 0, failed = null;
+  const worker = async () => {
+    while (todo.length && !failed) {
+      const f = todo.shift();
+      try {
+        const res = await gh(`contents/cards/${encodeURIComponent(f.name)}`, { raw: true });
+        if (!res.ok) throw ghError(res, `cards/${f.name}`);
+        const v = next[f.name] = { sha: f.sha, deck: JSON.parse(await res.text()) };
+        if (canSave) try { await saveDeck(f.name, v); } catch { canSave = false; }
+        SYNC.step = `カード ${++done}/${total}`; showSync();
+      } catch (err) { failed = failed || err; }
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, worker));
+  SYNC.step = '';
+  if (failed) throw failed;
+  if (canSave) try { await dropDecks(Object.keys(old).filter(n => !next[n])); } catch { /* 次の同期で消す */ }
   CARDS = cardsFromDecks(next);
   LOAD_ERROR = '';
 }
-function mergeEvents(lines) {
-  const all = events();
-  const have = new Set(all.map(e => e.id));
-  let added = 0;
+async function mergeEvents(lines) {
+  const have = new Set(EVENTS.map(e => e.id));
+  const added = [];
   for (const line of lines) {
     if (!line.trim()) continue;
     try {
       const e = JSON.parse(line);
-      if (e.id && !have.has(e.id)) { all.push(e); have.add(e.id); added++; }
+      if (e.id && !have.has(e.id)) { EVENTS.push(e); have.add(e.id); added.push(e); }
     } catch { /* 読めない行は飛ばす */ }
   }
-  if (added) saveEvents(all);
-  return added;
+  await keepEvents(added);
 }
 async function pullRecords() {
+  await loadEvents(); // 別のタブで読んだ・解いた記録も入れておく
   const shas = loadJSON(KEY_RECSHA, {});
   for (const f of (await listDir('records')).filter(f => f.name.endsWith('.jsonl'))) {
     if (shas[f.name] === f.sha) continue;
     const res = await gh(`contents/records/${encodeURIComponent(f.name)}`, { raw: true });
     if (!res.ok) throw ghError(res, `records/${f.name}`);
-    mergeEvents((await res.text()).split('\n'));
+    await mergeEvents((await res.text()).split('\n'));
     shas[f.name] = f.sha;
   }
   localStorage.setItem(KEY_RECSHA, JSON.stringify(shas));
@@ -203,8 +295,8 @@ async function pushRecords() {
     }
   }
   localStorage.setItem(KEY_RECSHA, JSON.stringify(shas));
-  const sentIds = new Set(pending.map(e => e.id));
-  saveEvents(events().map(e => (sentIds.has(e.id) ? stripPending(e) : e)));
+  pending.forEach(e => { delete e._p; });
+  await keepEvents(pending);
 }
 let syncing = null;
 function sync({ cards = true } = {}) {
@@ -238,7 +330,7 @@ function showSync() {
   if (!el) return;
   if (!online()) { el.textContent = ''; el.className = 'sync'; return; }
   const n = events().filter(e => e._p).length;
-  const text = SYNC.state === 'busy' ? '送受信中…'
+  const text = SYNC.state === 'busy' ? (SYNC.step || '送受信中…')
     : SYNC.state === 'err' ? '同期できない'
     : SYNC.state === 'offline' ? '電波なし'
     : n ? `未送信 ${n}` : '同期済み';
@@ -255,7 +347,8 @@ window.addEventListener('online', () => { if (online()) sync(); });
 async function loadCards() {
   LOAD_ERROR = '';
   if (online()) {
-    CARDS = cardsFromDecks(loadJSON(KEY_DECKS, {})); // まず取っておいたもので出す。新しいものは sync で
+    try { await moveOldDecks(); CARDS = cardsFromDecks(await savedDecks()); } // まず取っておいたもので出す。新しいものは sync で
+    catch { CARDS = cardsFromDecks(loadJSON(KEY_DECKS, {})); } // IndexedDB が使えない
     return;
   }
   if (!/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { LOAD_ERROR = 'NEED_TOKEN'; return; } // 公開のページ：合い鍵がないと読めない
@@ -1131,7 +1224,8 @@ function viewSettings() {
     saveSettings(Object.assign(settings(), { token: tok, repo }));
     if (tok && !was) {
       // 合い鍵なしで試した記録は送らない（PC の試しのぶん）。カードも GitHub から読み直す
-      localStorage.removeItem(KEY_EVENTS); localStorage.removeItem(KEY_RECSHA); localStorage.removeItem(KEY_DECKS); CARDS = [];
+      await clearEvents(); CARDS = [];
+      try { await clearDecks(); } catch { /* 取っておいたものがない */ }
     }
     if (!tok) { await loadCards(); return after(); }
     document.getElementById('syncmsg').textContent = '同期中…';
@@ -1153,11 +1247,11 @@ function viewSettings() {
   document.getElementById('wipe').onclick = async () => {
     if (!settings().token) {
       if (!confirm(`記録 ${ev.length}件を全部消す？（元に戻せない）`)) return;
-      localStorage.removeItem(KEY_EVENTS); return viewSettings();
+      await clearEvents(); return viewSettings();
     }
     const n = ev.filter(e => e._p).length;
     if (!confirm(`この端末の記録を消して、GitHub から読み直す？${n ? `\nまだ送っていない記録 ${n}件は消える。` : ''}`)) return;
-    localStorage.removeItem(KEY_EVENTS); localStorage.removeItem(KEY_RECSHA);
+    await clearEvents();
     document.getElementById('syncmsg').textContent = '読み直し中…';
     await sync({ cards: false }); viewSettings();
   };
@@ -1185,6 +1279,7 @@ new ResizeObserver(([e]) => document.documentElement.style.setProperty('--hh', M
 (async () => {
   if (TODAY_OVERRIDE) document.getElementById('banner').innerHTML = `<div class="banner">試しの日付：${esc(today())}（?today= を外すと今日に戻る）</div>`;
   if (typeof Celebrate !== 'undefined') Celebrate.init(celebrateSound); // ○ の短い演出（絵を先に読んでおく）
+  await loadEvents();
   await loadCards();
   route();
   showSync();
