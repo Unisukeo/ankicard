@@ -45,7 +45,7 @@ function compareHTML(is, m) {
   return links('くらべる論点', to.filter(t => t.map === m)) + links('ほかの章では', to.filter(t => t.map !== m));
 }
 
-const lawOf = s => (/^(民法|不登法)/.exec(s) || [s])[0]; // 科目の名前の頭が法律の名前
+const lawOf = s => (/^(民法|不登法|会社法|商法|商登法)/.exec(s) || [s])[0]; // 科目の名前の頭が法律の名前
 // ホーム（2026-12-22〜。論点の階層をふだんから見る。2026-12-23 から1段ずつ下りる形）
 //   すべて（科目の一覧）→ 科目（章の一覧）→ 章（単元の流れ）→ 単元（論点と問題の枝）。場所は #at/科目›章›単元 で表す
 const savePos = () => { if (document.querySelector('.pl')) MAP.pos[MAP.here] = scrollY; else if (document.querySelector('.fd')) FIND.y = scrollY; }; // 画面を替える前に、見ていた位置を覚える

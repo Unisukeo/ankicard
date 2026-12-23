@@ -45,7 +45,7 @@ function markText(s, words) {
 }
 function findResultHTML(q) {
   const R = findAll(q), PLACES = 12, N = 30;
-  if (!R) return '<p class="muted">例：被担保債権、398条、詐害行為 登記（空白で区切ると、両方を含むもの）</p>';
+  if (!R) return '<p class="muted">例：被担保債権、398条、募集株式 登記（空白で区切ると、両方を含むもの）</p>';
   if (!R.places.length && !R.cards.length) return `<p>「${esc(q)}」は見つからない。</p><p class="muted">短いことばにするか、言いかえてみて。</p>`;
   const st = state(), more = FIND.more, cut = (xs, n) => (more ? xs : xs.slice(0, n));
   const rest = more ? 0 : Math.max(0, R.places.length - PLACES) + Math.max(0, R.cards.length - N);
